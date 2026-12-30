@@ -96,8 +96,14 @@
 }
 
 .zest-icon-button:disabled {
-  color: var(--zest-color-text-disabled);
   cursor: not-allowed;
+}
+
+/* `[data-accent]` is always present; it lifts this rule to the specificity of
+   the tone rules above (tinted ghost, neutral outlined), which would
+   otherwise keep a disabled button at its enabled color. */
+.zest-icon-button[data-accent]:disabled {
+  color: var(--zest-color-text-disabled);
 }
 
 .zest-icon-button[data-variant='solid']:disabled,

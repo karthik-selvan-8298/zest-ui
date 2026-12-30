@@ -145,6 +145,12 @@
 /* ── States ───────────────────────────────────────────────────────────── */
 .zest-button:disabled {
   cursor: not-allowed;
+}
+
+/* `[data-accent]` is always present; it lifts this rule to the specificity of
+   the tone rules above (neutral outlined/ghost/soft), which would otherwise
+   keep a disabled button at full text color. */
+.zest-button[data-accent]:disabled {
   color: var(--zest-color-text-disabled);
 }
 
