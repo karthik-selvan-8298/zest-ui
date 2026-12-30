@@ -85,15 +85,17 @@ function FieldDemo() {
   );
 }
 
-/** Read-only payload viewer that opens on the collapsible tree. */
-export const TreeView: Story = {
-  args: {
-    'aria-label': 'Delivery payload',
-    defaultValue: payload,
-    defaultView: 'tree',
-    readOnly: true,
-    rows: 11,
+/** A block folded from the gutter: line numbers skip the hidden lines. */
+export const Folded: Story = {
+  args: { 'aria-label': 'Payload', defaultValue: payload, rows: 9 },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Collapse line 4' }));
   },
+};
+
+/** Read-only: no Format / Minify, but blocks still fold. */
+export const ReadOnly: Story = {
+  args: { 'aria-label': 'Delivery payload', defaultValue: payload, readOnly: true, rows: 9 },
 };
 
 /** Controlled, inside a FormField: the label and helper text are wired to the textarea. */

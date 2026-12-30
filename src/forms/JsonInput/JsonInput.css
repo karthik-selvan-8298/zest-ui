@@ -1,5 +1,5 @@
 .zest-json-input {
-  /* Shared by the textarea, its colour layer, the gutter and the tree so
+  /* Shared by the textarea, its colour layer and the gutter so
      their text lines up to the pixel. */
   --_pad-y: var(--zest-space-3);
   --_pad-x: var(--zest-space-3);
@@ -24,23 +24,11 @@
   width: 100%;
 }
 
-/* ── Toolbar ──────────────────────────────────────────────────────────── */
-.zest-json-input__toolbar {
+/* ── Field box (the Input field look, around gutter + code) ───────────── */
+.zest-json-input__editor {
+  position: relative; /* for the floating Format / Minify buttons */
   display: flex;
-  align-items: center;
-  gap: var(--zest-space-3);
-}
-
-.zest-json-input__actions {
-  display: flex;
-  flex: none;
-  gap: var(--zest-space-1);
-  margin-inline-start: auto;
-}
-
-/* ── Field box (code and tree views share the Input field look) ───────── */
-.zest-json-input__editor,
-.zest-json-input__tree {
+  overflow: hidden; /* clips the gutter to the rounded corners */
   border-radius: var(--zest-radius-control);
   background: var(--zest-color-field);
   box-shadow: inset 0 0 0 1px var(--zest-color-border);
@@ -50,15 +38,6 @@
   line-height: var(--_line-height);
   tab-size: 2;
   transition: box-shadow var(--zest-duration-fast) var(--zest-ease-standard);
-}
-
-.zest-json-input__editor {
-  display: flex;
-  overflow: hidden; /* clips the gutter to the rounded corners */
-}
-
-.zest-json-input__editor[hidden] {
-  display: none;
 }
 
 .zest-json-input:not([data-disabled]) .zest-json-input__editor:hover {
@@ -87,26 +66,65 @@
   background: var(--zest-color-background-neutral);
 }
 
-/* ── Line numbers ─────────────────────────────────────────────────────── */
+/* ── Gutter: line numbers and fold toggles ────────────────────────────── */
 .zest-json-input__gutter {
   flex: none;
   box-sizing: border-box;
-  min-width: calc(var(--_digits, 1) * 1ch + 2 * var(--zest-space-2));
-  padding: var(--_pad-y) var(--zest-space-2);
+  /* digits + the toggle column + padding */
+  min-width: calc(var(--_digits, 1) * 1ch + 1.25em + var(--zest-space-2) + var(--zest-space-1));
+  padding-block: var(--_pad-y);
+  padding-inline: var(--zest-space-2) var(--zest-space-1);
   overflow: hidden; /* scrolled from script, in step with the textarea */
   /* Its own content must not size the row: the textarea sets the height and
      the gutter stretches to it (the width comes from min-width above). */
   contain: size;
   border-inline-end: 1px solid var(--zest-color-border);
   color: var(--zest-color-text-secondary);
-  text-align: end;
-  white-space: pre;
   user-select: none;
 }
 
-.zest-json-input__gutter-error {
+.zest-json-input__gutter-line {
+  display: flex;
+  justify-content: flex-end;
+  height: var(--_line-height);
+}
+
+.zest-json-input__gutter-line[data-error] {
   color: var(--zest-color-error-subtle-text);
   font-weight: var(--zest-font-weight-bold);
+}
+
+/* The toggle column: a button where a block starts, an empty cell elsewhere. */
+.zest-json-input__fold-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 1.25em;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--zest-color-text-secondary);
+  font: inherit;
+}
+
+button.zest-json-input__fold-toggle {
+  cursor: pointer;
+}
+
+button.zest-json-input__fold-toggle:hover {
+  background: var(--zest-color-surface-hover);
+  color: var(--zest-color-text-primary);
+}
+
+.zest-json-input__fold-toggle > svg {
+  transition: transform var(--zest-duration-fast) var(--zest-ease-standard);
+}
+
+.zest-json-input__fold-toggle[aria-expanded='true'] > svg {
+  transform: rotate(90deg);
 }
 
 /* The textarea can scroll further than its copies when a scrollbar takes
@@ -175,7 +193,41 @@
   color: transparent;
 }
 
-/* ── Syntax colours (editor and tree) ─────────────────────────────────── */
+/* A folded block. The placeholder character keeps its own width so the
+   textarea's caret stays aligned; "⋯" is drawn over it. */
+.zest-json-input__fold {
+  position: relative;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--zest-color-primary) 16%, transparent);
+  color: transparent;
+}
+
+.zest-json-input__fold::after {
+  content: '⋯';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--zest-color-primary-subtle-text);
+  font-family: var(--zest-font-family-sans);
+  line-height: 1;
+}
+
+/* ── Format / Minify: floating in the top corner ──────────────────────── */
+.zest-json-input__actions {
+  position: absolute;
+  inset-block-start: var(--zest-space-1);
+  inset-inline-end: calc(var(--zest-space-1) + var(--_scrollbar, 0px));
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--zest-radius-control);
+  /* Opaque, so text scrolling underneath doesn't show through. */
+  background: var(--zest-color-surface);
+  box-shadow: 0 0 0 1px var(--zest-color-border);
+}
+
+/* ── Syntax colours ───────────────────────────────────────────────────── */
 .zest-json-input [data-token='key'] {
   color: var(--zest-color-primary-subtle-text);
 }
@@ -205,83 +257,6 @@
 .zest-json-input[data-disabled] .zest-json-input__highlight,
 .zest-json-input[data-disabled] .zest-json-input__highlight [data-token] {
   color: var(--zest-color-text-disabled);
-}
-
-/* ── Tree view ────────────────────────────────────────────────────────── */
-.zest-json-input__tree {
-  box-sizing: border-box;
-  /* Same height as the editor it replaces, so switching views doesn't jump. */
-  height: calc(var(--_rows, 8) * var(--_line-height) + 2 * var(--_pad-y));
-  padding: var(--_pad-y) var(--_pad-x);
-  overflow: auto;
-  resize: vertical;
-  white-space: pre;
-}
-
-.zest-json-input__tree:focus-visible {
-  outline: none;
-  box-shadow:
-    inset 0 0 0 1px var(--zest-color-primary),
-    var(--zest-focus-glow);
-}
-
-.zest-json-input__tree ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-/* Nested levels: indent with a guide line under the parent's chevron. */
-.zest-json-input__tree ul ul {
-  margin-inline-start: 0.5em;
-  padding-inline-start: 1em;
-  border-inline-start: 1px solid var(--zest-color-border);
-}
-
-.zest-json-input__tree-toggle {
-  display: inline-flex;
-  align-items: center;
-  padding: 0;
-  padding-inline-end: var(--zest-space-1);
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  color: inherit;
-  font: inherit;
-  white-space: pre;
-  cursor: pointer;
-}
-
-.zest-json-input__tree-toggle:hover {
-  background: var(--zest-color-surface-hover);
-}
-
-.zest-json-input__tree-chevron {
-  flex: none;
-  margin-inline-end: 0.25em;
-  color: var(--zest-color-text-secondary);
-  transition: transform var(--zest-duration-fast) var(--zest-ease-standard);
-}
-
-.zest-json-input__tree-toggle[aria-expanded='true'] > .zest-json-input__tree-chevron {
-  transform: rotate(90deg);
-}
-
-/* Leaves line up with the text after a sibling's chevron. */
-.zest-json-input__tree-leaf {
-  padding-inline-start: 1.25em;
-}
-
-.zest-json-input__tree-summary,
-.zest-json-input__tree-index {
-  color: var(--zest-color-text-secondary);
-}
-
-.zest-json-input__tree-empty {
-  margin: 0;
-  color: var(--zest-color-text-secondary);
-  font-family: var(--zest-font-family-sans);
-  white-space: normal;
 }
 
 /* ── Status line ──────────────────────────────────────────────────────── */

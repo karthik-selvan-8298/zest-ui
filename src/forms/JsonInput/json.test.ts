@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatJson, minifyJson, parseJsonTree, tokenizeJsonLine, validateJson } from './json';
+import { formatJson, minifyJson, tokenizeJsonLine, validateJson } from './json';
 
 /** Whether the platform's own parser accepts the text. */
 function parses(text: string): boolean {
@@ -309,56 +309,5 @@ describe('tokenizeJsonLine', () => {
           .join('')
       ).toBe(line);
     }
-  });
-});
-
-describe('parseJsonTree', () => {
-  it('builds objects, arrays and scalars in source order', () => {
-    expect(parseJsonTree('{"a": 1, "b": [true, "x", null], "c": {}}')).toEqual({
-      kind: 'object',
-      key: undefined,
-      children: [
-        { kind: 'number', key: '"a"', text: '1' },
-        {
-          kind: 'array',
-          key: '"b"',
-          children: [
-            { kind: 'literal', key: undefined, text: 'true' },
-            { kind: 'string', key: undefined, text: '"x"' },
-            { kind: 'literal', key: undefined, text: 'null' },
-          ],
-        },
-        { kind: 'object', key: '"c"', children: [] },
-      ],
-    });
-  });
-
-  it('accepts a scalar document', () => {
-    expect(parseJsonTree(' "only" ')).toEqual({ kind: 'string', key: undefined, text: '"only"' });
-  });
-
-  it('keeps what the text says: big numbers and duplicate keys', () => {
-    const tree = parseJsonTree('{"id": 12345678901234567890, "dup": 1.0, "dup": 2}');
-    expect(tree?.children?.map((node) => `${node.key}=${node.text}`)).toEqual([
-      '"id"=12345678901234567890',
-      '"dup"=1.0',
-      '"dup"=2',
-    ]);
-  });
-
-  it('returns null for invalid JSON', () => {
-    expect(parseJsonTree('{"a": }')).toBeNull();
-    expect(parseJsonTree('')).toBeNull();
-  });
-
-  it('handles very deep nesting', () => {
-    const depth = 50_000;
-    let node = parseJsonTree('['.repeat(depth) + ']'.repeat(depth));
-    let levels = 0;
-    while (node) {
-      levels += 1;
-      node = node.children?.[0] ?? null;
-    }
-    expect(levels).toBe(depth);
   });
 });

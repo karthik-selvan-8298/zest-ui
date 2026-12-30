@@ -103,17 +103,19 @@ Input / Textarea: bare controls (same look, no label). size 'sm'|'md', error, fu
 PasswordInput: TextField-less bare password control with visibility toggle.
 SearchInput: value/defaultValue/onValueChange (string), clear button built in.
 JsonInput: JSON editor field with no editor library — line numbers, coloured keys / strings / numbers /
-  literals, live validation ("Line 3, column 5: …" under the field; click it to jump to the error; the
-  line number turns red), Format / Minify buttons, and a Code | Tree switch: Tree is a read-only outline
-  where objects and arrays collapse (Expand all / Collapse all). value/defaultValue (string),
-  onValueChange(text, error | null), indent (2 | '\t'), hideActions, hideTree, defaultView 'code'|'tree',
-  size, error, fullWidth, rows (8), disabled, readOnly; other props + ref → the <textarea>, className →
-  the wrapper. Lines never soft-wrap. Empty text is not an error. Format/Minify and the tree keep values
-  as written (big integers, 1.0, duplicate keys survive). Not included: folding while editing, find,
-  bracket matching. validateJson(text) → { message, offset, line, column } | null,
-  formatJson(text, indent?) and minifyJson(text) are exported — use validateJson to block a submit.
+  literals, folding (the arrow beside a line number collapses that object/array to {⋯}; Ctrl+Shift+[
+  folds the block at the caret, Ctrl+Shift+] unfolds), live validation ("Line 3, column 5: …" under the
+  field; click it to jump to the error; the line number turns red), and Format / Minify icon buttons in
+  the editor's top corner. value/defaultValue (string), onValueChange(text, error | null), indent
+  (2 | '\t'), hideActions, size, error, fullWidth, rows (8), disabled, readOnly (folds, no Format/Minify);
+  other props + ref → the <textarea>, className → the wrapper. Lines never soft-wrap. Empty text is not
+  an error. Folding is a view only: value, validation, copy and form submission always use the full
+  text — read it from value/onValueChange, never from the textarea element (it holds a placeholder for
+  each folded block). Folding clears the browser's undo history. Format/Minify keep values as written
+  (big integers, 1.0, duplicate keys survive). Not included: find, bracket matching.
+  validateJson(text) → { message, offset, line, column } | null, formatJson(text, indent?) and
+  minifyJson(text) are exported — use validateJson to block a submit.
   <JsonInput aria-label="Payload" value={text} onValueChange={(next, err) => { setText(next); setErr(err); }} fullWidth />
-  <JsonInput aria-label="Delivery payload" value={payload} readOnly defaultView="tree" />  // payload viewer
 NumberInput: value/defaultValue/onValueChange (number|null), min, max, step, size, error, fullWidth.
 
 Select (custom popup):
