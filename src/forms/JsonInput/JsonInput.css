@@ -1,0 +1,84 @@
+.zest-json-input {
+  position: relative; /* containing block for the visually hidden live region */
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--zest-space-1);
+  min-width: 0;
+  /* Wide enough for a short document when the container doesn't dictate a width. */
+  width: 28rem;
+  max-width: 100%;
+}
+
+.zest-json-input[data-full-width] {
+  display: flex;
+  width: 100%;
+}
+
+/* Layers on .zest-textarea; two classes so it wins whatever the stylesheet order. */
+.zest-json-input .zest-json-input__control {
+  font-family: var(--zest-font-family-mono);
+  tab-size: 2;
+}
+
+.zest-json-input__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--zest-space-3);
+  /* Reserve the status line so the layout doesn't jump when it appears. */
+  min-height: calc(var(--zest-font-size-xs) * var(--zest-line-height-normal));
+  font-family: var(--zest-font-family-sans);
+  font-size: var(--zest-font-size-xs);
+  line-height: var(--zest-line-height-normal);
+}
+
+.zest-json-input__status {
+  flex: 1;
+  min-width: 0;
+}
+
+.zest-json-input__valid,
+.zest-json-input__error {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--zest-space-1);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* Keep the icon on the first text line when the message wraps. */
+.zest-json-input__valid > svg,
+.zest-json-input__error > svg {
+  flex: none;
+  margin-top: 0.125em;
+}
+
+.zest-json-input__valid {
+  color: var(--zest-color-text-secondary);
+}
+
+.zest-json-input__valid > svg {
+  color: var(--zest-color-success-subtle-text);
+}
+
+/* The error doubles as a "go to the error" button — reset the button chrome. */
+.zest-json-input__error {
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--zest-color-error-subtle-text); /* error-700 — AA on surface */
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.zest-json-input__error:hover > span {
+  text-decoration: underline;
+}
+
+.zest-json-input__actions {
+  display: flex;
+  flex: none;
+  gap: var(--zest-space-1);
+}

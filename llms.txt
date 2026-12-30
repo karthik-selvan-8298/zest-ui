@@ -102,6 +102,14 @@ Input / Textarea: bare controls (same look, no label). size 'sm'|'md', error, fu
   adornments (Input only).
 PasswordInput: TextField-less bare password control with visibility toggle.
 SearchInput: value/defaultValue/onValueChange (string), clear button built in.
+JsonInput: JSON text field — monospace Textarea + live validation ("Line 3, column 5: …" under the
+  field; click it to jump to the error) + Format / Minify buttons. No editor library. value/defaultValue
+  (string), onValueChange(text, error | null), indent (2 | '\t'), hideActions, size, error, fullWidth,
+  rows (8), disabled, readOnly; other props + ref → the <textarea>, className → the wrapper. Empty text
+  is not an error. Format/Minify change whitespace only (big integers, 1.0, duplicate keys survive).
+  validateJson(text) → { message, offset, line, column } | null, formatJson(text, indent?) and
+  minifyJson(text) are exported — use validateJson to block a submit. Works inside FormField.
+  <JsonInput aria-label="Payload" value={text} onValueChange={(next, err) => { setText(next); setErr(err); }} fullWidth />
 NumberInput: value/defaultValue/onValueChange (number|null), min, max, step, size, error, fullWidth.
 
 Select (custom popup):
@@ -439,7 +447,7 @@ Alpha tints: color-mix(in srgb, var(--zest-color-primary) 16%, transparent).
 Never emit raw HTML elements in app code; use the Zest equivalent:
   <button>→Button/IconButton · <a>→Link (as={RouterLink} for SPA routes) · <form>→Form ·
   <input>→TextField/Input (+Password/Search/Number variants) · <select>→Select/NativeSelect ·
-  <textarea>→Textarea · <label>→Label · <img>→Image (fit/radius/ratio/fallback) · <kbd>→Kbd ·
+  <textarea>→Textarea (JSON → JsonInput) · <label>→Label · <img>→Image (fit/radius/ratio/fallback) · <kbd>→Kbd ·
   <code>→Code (inline) / CodeBlock (multi-line) · sr-only span→VisuallyHidden · <fieldset>→Fieldset ·
   right-click menu→ContextMenu · app menu bar→Menubar · site nav flyouts→NavigationMenu ·
   <div role=toolbar>→Toolbar · <meter>→Meter · OTP/PIN boxes→OtpInput · hover card→PreviewCard ·

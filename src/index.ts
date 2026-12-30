@@ -33,6 +33,7 @@ export * from './forms/FormField';
 export * from './forms/Input';
 export * from './forms/TextField';
 export * from './forms/Textarea';
+export * from './forms/JsonInput';
 export * from './forms/PasswordInput';
 export * from './forms/SearchInput';
 export * from './forms/Select';
