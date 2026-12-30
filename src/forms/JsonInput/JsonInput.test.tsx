@@ -188,9 +188,168 @@ describe('JsonInput', () => {
     expect(field()).toHaveAttribute('rows', '4');
   });
 
-  it('lets a consumer turn soft wrapping back on', () => {
-    render(<JsonInput aria-label="Payload" wrap="soft" />);
-    expect(field()).toHaveAttribute('wrap', 'soft');
+  it('numbers every line and marks the line with the error', async () => {
+    render(<JsonInput aria-label="Payload" defaultValue={'{\n  "a": 1,\n  "b": [1, 2,]\n}'} />);
+    const gutter = document.querySelector('.zest-json-input__gutter');
+    expect(gutter).toHaveTextContent('1 2 3 4', { normalizeWhitespace: true });
+    expect(gutter).toHaveAttribute('aria-hidden', 'true');
+    expect(gutter?.querySelector('.zest-json-input__gutter-error')).toHaveTextContent('3');
+
+    await userEvent.type(field(), '{Enter}');
+    expect(gutter).toHaveTextContent('1 2 3 4 5', { normalizeWhitespace: true });
+  });
+
+  it('colours keys, strings, numbers and literals in a copy of the text', async () => {
+    const text = '{\n  "name": "zest",\n  "count": 3,\n  "ok": true\n}';
+    render(<JsonInput aria-label="Payload" defaultValue={text} />);
+    const layer = document.querySelector('.zest-json-input__highlight') as HTMLElement;
+    const tokens = (kind: string) =>
+      [...layer.querySelectorAll(`[data-token="${kind}"]`)].map((el) => el.textContent);
+    expect(layer).toHaveAttribute('aria-hidden', 'true');
+    expect(tokens('key')).toEqual(['"name"', '"count"', '"ok"']);
+    expect(tokens('string')).toEqual(['"zest"']);
+    expect(tokens('number')).toEqual(['3']);
+    expect(tokens('literal')).toEqual(['true']);
+    // The copy must match the textarea character for character.
+    const copy = () =>
+      [...layer.querySelectorAll('.zest-json-input__line')].map((el) => el.textContent).join('\n');
+    expect(copy()).toBe(text);
+
+    await userEvent.type(field(), ' "half');
+    expect(copy()).toBe(field().value);
+  });
+
+  it('keeps the colour layer and the line numbers scrolled with the textarea', () => {
+    render(<JsonInput aria-label="Payload" defaultValue={'[\n1\n]'} />);
+    const layer = document.querySelector('.zest-json-input__highlight') as HTMLElement;
+    const gutter = document.querySelector('.zest-json-input__gutter') as HTMLElement;
+    field().scrollTop = 42;
+    field().scrollLeft = 7;
+    fireEvent.scroll(field());
+    expect(layer.scrollTop).toBe(42);
+    expect(layer.scrollLeft).toBe(7);
+    expect(gutter.scrollTop).toBe(42);
+  });
+
+  it('never soft-wraps: one text line is one visual line', () => {
+    render(<JsonInput aria-label="Payload" />);
+    expect(field()).toHaveAttribute('wrap', 'off');
+  });
+
+  describe('tree view', () => {
+    const text = '{"id": 12345678901234567890, "tags": ["a", "b"], "meta": {"ok": true}}';
+    const viewSwitch = (name: string) => screen.getByRole('button', { name });
+    const openTree = async () => userEvent.click(viewSwitch('Tree'));
+    const tree = () => screen.getByRole('group', { name: 'JSON tree' });
+    const toggle = (name: RegExp) => screen.getByRole('button', { name });
+
+    it('shows the document as an outline, with values exactly as written', async () => {
+      render(<JsonInput aria-label="Payload" defaultValue={text} />);
+      expect(screen.queryByRole('group', { name: 'JSON tree' })).not.toBeInTheDocument();
+      await openTree();
+      expect(viewSwitch('Tree')).toHaveAttribute('aria-pressed', 'true');
+      expect(toggle(/^\{ 3 keys \}$/)).toHaveAttribute('aria-expanded', 'true');
+      expect(tree()).toHaveTextContent('"id": 12345678901234567890');
+      expect(toggle(/^"tags"\s*:\s*\[ 2 items \]$/)).toBeInTheDocument();
+      expect(tree()).toHaveTextContent('0: "a"');
+      expect(tree()).toHaveTextContent('1: "b"');
+      expect(toggle(/^"meta"\s*:\s*\{ 1 key \}$/)).toBeInTheDocument();
+      expect(tree()).toHaveTextContent('"ok": true');
+    });
+
+    it('collapses and expands a node', async () => {
+      render(<JsonInput aria-label="Payload" defaultValue={text} />);
+      await openTree();
+      const tags = toggle(/^"tags"/);
+      await userEvent.click(tags);
+      expect(tags).toHaveAttribute('aria-expanded', 'false');
+      expect(tree()).not.toHaveTextContent('0: "a"');
+      expect(tree()).toHaveTextContent('"ok": true');
+      await userEvent.click(tags);
+      expect(tags).toHaveAttribute('aria-expanded', 'true');
+      expect(tree()).toHaveTextContent('0: "a"');
+    });
+
+    it('collapses and expands everything below the root', async () => {
+      render(<JsonInput aria-label="Payload" defaultValue={text} />);
+      await openTree();
+      await userEvent.click(screen.getByRole('button', { name: 'Collapse all' }));
+      expect(toggle(/^\{ 3 keys \}$/)).toHaveAttribute('aria-expanded', 'true');
+      expect(toggle(/^"tags"/)).toHaveAttribute('aria-expanded', 'false');
+      expect(toggle(/^"meta"/)).toHaveAttribute('aria-expanded', 'false');
+      expect(tree()).toHaveTextContent('"id": 12345678901234567890');
+      expect(tree()).not.toHaveTextContent('"ok": true');
+      await userEvent.click(screen.getByRole('button', { name: 'Expand all' }));
+      expect(toggle(/^"meta"/)).toHaveAttribute('aria-expanded', 'true');
+      expect(tree()).toHaveTextContent('"ok": true');
+    });
+
+    it('swaps Format and Minify for the tree actions', async () => {
+      render(<JsonInput aria-label="Payload" defaultValue={text} hideActions />);
+      expect(screen.queryByRole('button', { name: 'Expand all' })).not.toBeInTheDocument();
+      await openTree();
+      expect(screen.getByRole('button', { name: 'Expand all' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Format' })).not.toBeInTheDocument();
+    });
+
+    it('keeps the textarea in the document so the field still submits', async () => {
+      render(
+        <form data-testid="form">
+          <JsonInput aria-label="Payload" name="payload" defaultValue={text} />
+        </form>
+      );
+      await openTree();
+      expect(document.querySelector('.zest-json-input__editor')).not.toBeVisible();
+      const data = new FormData(screen.getByTestId<HTMLFormElement>('form'));
+      expect(data.get('payload')).toBe(text);
+
+      await userEvent.click(viewSwitch('Code'));
+      expect(field()).toBeVisible();
+      expect(screen.queryByRole('group', { name: 'JSON tree' })).not.toBeInTheDocument();
+    });
+
+    it('is unavailable until the text is valid JSON', async () => {
+      render(<JsonInput aria-label="Payload" />);
+      expect(viewSwitch('Tree')).toBeDisabled();
+      await userEvent.type(field(), '[[1');
+      expect(viewSwitch('Tree')).toBeDisabled();
+      await userEvent.type(field(), ']');
+      expect(viewSwitch('Tree')).toBeEnabled();
+    });
+
+    it('can open on the tree, for read-only payloads', () => {
+      render(<JsonInput aria-label="Payload" value={text} readOnly defaultView="tree" />);
+      expect(tree()).toHaveTextContent('"ok": true');
+      expect(viewSwitch('Code')).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('explains itself when a controlled value stops being valid, and jumps back to the error', async () => {
+      const { rerender } = render(
+        <JsonInput aria-label="Payload" value="[1, 2]" defaultView="tree" />
+      );
+      rerender(<JsonInput aria-label="Payload" value={'[1,\n 2,]'} defaultView="tree" />);
+      expect(tree()).toHaveTextContent('Fix the syntax error in the Code view to see the tree.');
+      expect(screen.getByRole('button', { name: 'Expand all' })).toBeDisabled();
+
+      await userEvent.click(screen.getByRole('button', { name: /^Line 2, column 3:/ }));
+      expect(field()).toBeVisible();
+      expect(field()).toHaveFocus();
+      expect(field().selectionStart).toBe('[1,\n 2,]'.indexOf(',]'));
+    });
+
+    it('can be removed', () => {
+      render(<JsonInput aria-label="Payload" defaultValue={text} hideTree defaultView="tree" />);
+      expect(screen.queryByRole('button', { name: 'Tree' })).not.toBeInTheDocument();
+      expect(field()).toBeVisible();
+      expect(format()).toBeEnabled();
+    });
+
+    it('has no axe violations', async () => {
+      const { container } = render(
+        <JsonInput aria-label="Payload" defaultValue={text} defaultView="tree" />
+      );
+      expect(await axe(container)).toHaveNoViolations();
+    });
   });
 
   it('is labelled and described by a surrounding FormField', () => {

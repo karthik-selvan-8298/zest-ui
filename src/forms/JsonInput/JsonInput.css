@@ -1,4 +1,10 @@
 .zest-json-input {
+  /* Shared by the textarea, its colour layer, the gutter and the tree so
+     their text lines up to the pixel. */
+  --_pad-y: var(--zest-space-3);
+  --_pad-x: var(--zest-space-3);
+  --_line-height: calc(var(--zest-font-size-sm) * var(--zest-line-height-normal));
+
   position: relative; /* containing block for the visually hidden live region */
   display: inline-flex;
   flex-direction: column;
@@ -9,32 +15,282 @@
   max-width: 100%;
 }
 
+.zest-json-input[data-size='sm'] {
+  --_pad-y: var(--zest-space-2);
+}
+
 .zest-json-input[data-full-width] {
   display: flex;
   width: 100%;
 }
 
-/* Layers on .zest-textarea; two classes so it wins whatever the stylesheet order. */
-.zest-json-input .zest-json-input__control {
-  font-family: var(--zest-font-family-mono);
-  tab-size: 2;
-}
-
-.zest-json-input__footer {
+/* ── Toolbar ──────────────────────────────────────────────────────────── */
+.zest-json-input__toolbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--zest-space-3);
-  /* Reserve the status line so the layout doesn't jump when it appears. */
+}
+
+.zest-json-input__actions {
+  display: flex;
+  flex: none;
+  gap: var(--zest-space-1);
+  margin-inline-start: auto;
+}
+
+/* ── Field box (code and tree views share the Input field look) ───────── */
+.zest-json-input__editor,
+.zest-json-input__tree {
+  border-radius: var(--zest-radius-control);
+  background: var(--zest-color-field);
+  box-shadow: inset 0 0 0 1px var(--zest-color-border);
+  color: var(--zest-color-text-primary);
+  font-family: var(--zest-font-family-mono);
+  font-size: var(--zest-font-size-sm);
+  line-height: var(--_line-height);
+  tab-size: 2;
+  transition: box-shadow var(--zest-duration-fast) var(--zest-ease-standard);
+}
+
+.zest-json-input__editor {
+  display: flex;
+  overflow: hidden; /* clips the gutter to the rounded corners */
+}
+
+.zest-json-input__editor[hidden] {
+  display: none;
+}
+
+.zest-json-input:not([data-disabled]) .zest-json-input__editor:hover {
+  box-shadow: inset 0 0 0 1px var(--zest-color-border-strong);
+}
+
+/* Focused fields lift to the surface color, as Input and Textarea do. */
+.zest-json-input .zest-json-input__editor:focus-within {
+  background: var(--zest-color-surface);
+  box-shadow:
+    inset 0 0 0 1px var(--zest-color-primary),
+    var(--zest-focus-glow);
+}
+
+.zest-json-input[data-error] .zest-json-input__editor {
+  box-shadow: inset 0 0 0 1px var(--zest-color-error);
+}
+
+.zest-json-input[data-error] .zest-json-input__editor:focus-within {
+  box-shadow:
+    inset 0 0 0 1px var(--zest-color-error),
+    var(--zest-focus-glow-error);
+}
+
+.zest-json-input[data-disabled] .zest-json-input__editor {
+  background: var(--zest-color-background-neutral);
+}
+
+/* ── Line numbers ─────────────────────────────────────────────────────── */
+.zest-json-input__gutter {
+  flex: none;
+  box-sizing: border-box;
+  min-width: calc(var(--_digits, 1) * 1ch + 2 * var(--zest-space-2));
+  padding: var(--_pad-y) var(--zest-space-2);
+  overflow: hidden; /* scrolled from script, in step with the textarea */
+  /* Its own content must not size the row: the textarea sets the height and
+     the gutter stretches to it (the width comes from min-width above). */
+  contain: size;
+  border-inline-end: 1px solid var(--zest-color-border);
+  color: var(--zest-color-text-secondary);
+  text-align: end;
+  white-space: pre;
+  user-select: none;
+}
+
+.zest-json-input__gutter-error {
+  color: var(--zest-color-error-subtle-text);
+  font-weight: var(--zest-font-weight-bold);
+}
+
+/* The textarea can scroll further than its copies when a scrollbar takes
+   space from it; this slack keeps them able to follow to the very end. */
+.zest-json-input__gutter::after,
+.zest-json-input__highlight::after {
+  content: '';
+  display: block;
+  height: 3rem;
+}
+
+/* ── Code: a transparent textarea over a coloured copy of its text ────── */
+.zest-json-input__code {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.zest-json-input__highlight {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  padding: var(--_pad-y) var(--_pad-x);
+  overflow: hidden; /* scrolled from script, in step with the textarea */
+  white-space: pre;
+  pointer-events: none;
+}
+
+.zest-json-input__line {
+  width: max-content;
+  min-height: var(--_line-height);
+  padding-inline-end: 3rem; /* horizontal slack, see the ::after note above */
+}
+
+/* The class is repeated to out-rank every .zest-textarea state rule
+   (hover, focus, error, disabled) whatever order the stylesheets load in:
+   the field chrome lives on the box around it, not on the textarea. */
+.zest-json-input .zest-json-input__control.zest-json-input__control.zest-textarea,
+.zest-json-input .zest-json-input__control.zest-json-input__control.zest-textarea:hover,
+.zest-json-input .zest-json-input__control.zest-json-input__control.zest-textarea:focus-visible,
+.zest-json-input .zest-json-input__control.zest-json-input__control.zest-textarea:disabled {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: var(--_pad-y) var(--_pad-x);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  /* The text itself is drawn by the colour layer underneath. */
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  caret-color: var(--zest-color-text-primary);
+  font: inherit;
+  line-height: var(--_line-height);
+  tab-size: inherit;
+  white-space: pre;
+}
+
+.zest-json-input .zest-json-input__control::placeholder {
+  -webkit-text-fill-color: var(--zest-color-text-placeholder);
+}
+
+/* Translucent, so the coloured text under the selection stays readable. */
+.zest-json-input .zest-json-input__control::selection {
+  background: color-mix(in srgb, var(--zest-color-primary) 28%, transparent);
+  color: transparent;
+}
+
+/* ── Syntax colours (editor and tree) ─────────────────────────────────── */
+.zest-json-input [data-token='key'] {
+  color: var(--zest-color-primary-subtle-text);
+}
+
+/* success-700 alone is 4.2:1 on a white field; pulling it toward the text
+   colour clears AA (4.5:1) in light mode and keeps it in dark. */
+.zest-json-input [data-token='string'] {
+  color: color-mix(
+    in srgb,
+    var(--zest-color-success-subtle-text) 75%,
+    var(--zest-color-text-primary)
+  );
+}
+
+.zest-json-input [data-token='number'] {
+  color: var(--zest-color-info-subtle-text);
+}
+
+.zest-json-input [data-token='literal'] {
+  color: var(--zest-color-warning-subtle-text);
+}
+
+.zest-json-input [data-token='punctuation'] {
+  color: var(--zest-color-text-secondary);
+}
+
+.zest-json-input[data-disabled] .zest-json-input__highlight,
+.zest-json-input[data-disabled] .zest-json-input__highlight [data-token] {
+  color: var(--zest-color-text-disabled);
+}
+
+/* ── Tree view ────────────────────────────────────────────────────────── */
+.zest-json-input__tree {
+  box-sizing: border-box;
+  /* Same height as the editor it replaces, so switching views doesn't jump. */
+  height: calc(var(--_rows, 8) * var(--_line-height) + 2 * var(--_pad-y));
+  padding: var(--_pad-y) var(--_pad-x);
+  overflow: auto;
+  resize: vertical;
+  white-space: pre;
+}
+
+.zest-json-input__tree:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 1px var(--zest-color-primary),
+    var(--zest-focus-glow);
+}
+
+.zest-json-input__tree ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Nested levels: indent with a guide line under the parent's chevron. */
+.zest-json-input__tree ul ul {
+  margin-inline-start: 0.5em;
+  padding-inline-start: 1em;
+  border-inline-start: 1px solid var(--zest-color-border);
+}
+
+.zest-json-input__tree-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  padding-inline-end: var(--zest-space-1);
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  white-space: pre;
+  cursor: pointer;
+}
+
+.zest-json-input__tree-toggle:hover {
+  background: var(--zest-color-surface-hover);
+}
+
+.zest-json-input__tree-chevron {
+  flex: none;
+  margin-inline-end: 0.25em;
+  color: var(--zest-color-text-secondary);
+  transition: transform var(--zest-duration-fast) var(--zest-ease-standard);
+}
+
+.zest-json-input__tree-toggle[aria-expanded='true'] > .zest-json-input__tree-chevron {
+  transform: rotate(90deg);
+}
+
+/* Leaves line up with the text after a sibling's chevron. */
+.zest-json-input__tree-leaf {
+  padding-inline-start: 1.25em;
+}
+
+.zest-json-input__tree-summary,
+.zest-json-input__tree-index {
+  color: var(--zest-color-text-secondary);
+}
+
+.zest-json-input__tree-empty {
+  margin: 0;
+  color: var(--zest-color-text-secondary);
+  font-family: var(--zest-font-family-sans);
+  white-space: normal;
+}
+
+/* ── Status line ──────────────────────────────────────────────────────── */
+.zest-json-input__status {
+  /* Reserve the line so the layout doesn't jump when the status appears. */
   min-height: calc(var(--zest-font-size-xs) * var(--zest-line-height-normal));
   font-family: var(--zest-font-family-sans);
   font-size: var(--zest-font-size-xs);
   line-height: var(--zest-line-height-normal);
-}
-
-.zest-json-input__status {
-  flex: 1;
-  min-width: 0;
 }
 
 .zest-json-input__valid,
@@ -75,10 +331,4 @@
 
 .zest-json-input__error:hover > span {
   text-decoration: underline;
-}
-
-.zest-json-input__actions {
-  display: flex;
-  flex: none;
-  gap: var(--zest-space-1);
 }

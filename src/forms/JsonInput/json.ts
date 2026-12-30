@@ -326,3 +326,107 @@ export function minifyJson(text: string): string {
   if (!tokens) return text;
   return tokens.map((token) => text.slice(token.start, token.end)).join('');
 }
+
+/** What a piece of a line is, for syntax colouring. */
+export type JsonTokenKind = 'key' | 'string' | 'number' | 'literal' | 'punctuation' | 'text';
+
+export interface JsonLineToken {
+  kind: JsonTokenKind;
+  text: string;
+}
+
+// string (possibly unterminated) | number | literal | punctuation | anything else
+const LINE_TOKEN =
+  /("(?:[^"\\]|\\.)*"?)|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?![\w$.])|((?:true|false|null)(?![\w$]))|([{}[\],:])|(\s+|[^\s"{}[\],:]+)/gy;
+
+/**
+ * Splits one line into coloured pieces. Unlike {@link validateJson} it never
+ * fails: it runs on text that is mid-edit and usually not valid JSON yet.
+ * Working a line at a time is exact for JSON, because no token spans lines
+ * (a string cannot contain a line break), and it lets the editor re-colour
+ * only the lines that changed. A string is a key when a `:` follows it.
+ */
+export function tokenizeJsonLine(line: string): JsonLineToken[] {
+  const tokens: JsonLineToken[] = [];
+  LINE_TOKEN.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while (LINE_TOKEN.lastIndex < line.length && (match = LINE_TOKEN.exec(line))) {
+    const [text, string, number, literal, punctuation] = match;
+    let kind: JsonTokenKind = 'text';
+    if (string !== undefined) {
+      kind = /^\s*:/.test(line.slice(LINE_TOKEN.lastIndex)) ? 'key' : 'string';
+    } else if (number !== undefined) kind = 'number';
+    else if (literal !== undefined) kind = 'literal';
+    else if (punctuation !== undefined) kind = 'punctuation';
+    const last = tokens[tokens.length - 1];
+    // Merge runs of plain text so whitespace doesn't become its own element.
+    if (kind === 'text' && last?.kind === 'text') last.text += text;
+    else tokens.push({ kind, text });
+  }
+  return tokens;
+}
+
+/** A value in the document tree, with scalars kept exactly as written. */
+export interface JsonNode {
+  kind: 'object' | 'array' | 'string' | 'number' | 'literal';
+  /** The member's key as written (quotes included), when the parent is an object. */
+  key?: string;
+  /** Source text of a scalar. */
+  text?: string;
+  /** Members of an object or items of an array, in source order. */
+  children?: JsonNode[];
+}
+
+/**
+ * Builds the document tree for the read-only tree view, or `null` when the
+ * text is not valid JSON. Built from tokens rather than `JSON.parse`, so it
+ * shows what the text says: full-precision numbers and every duplicate key.
+ */
+export function parseJsonTree(text: string): JsonNode | null {
+  const { tokens } = scan(text);
+  if (!tokens) return null;
+  let root: JsonNode | null = null;
+  const stack: JsonNode[] = [];
+  let pendingKey: string | undefined;
+
+  const attach = (node: JsonNode) => {
+    const parent = stack[stack.length - 1];
+    if (parent) (parent.children as JsonNode[]).push(node);
+    else root = node;
+  };
+
+  tokens.forEach((token, index) => {
+    const lexeme = text.slice(token.start, token.end);
+    if (token.type === '{' || token.type === '[') {
+      const node: JsonNode = {
+        kind: token.type === '{' ? 'object' : 'array',
+        key: pendingKey,
+        children: [],
+      };
+      pendingKey = undefined;
+      attach(node);
+      stack.push(node);
+    } else if (token.type === '}' || token.type === ']') {
+      stack.pop();
+    } else if (token.type === 'scalar') {
+      // In valid JSON only a property name is followed by ':'.
+      if (tokens[index + 1]?.type === ':') {
+        pendingKey = lexeme;
+        return;
+      }
+      const first = lexeme[0];
+      attach({
+        kind:
+          first === '"'
+            ? 'string'
+            : first === 't' || first === 'f' || first === 'n'
+              ? 'literal'
+              : 'number',
+        key: pendingKey,
+        text: lexeme,
+      });
+      pendingKey = undefined;
+    }
+  });
+  return root;
+}

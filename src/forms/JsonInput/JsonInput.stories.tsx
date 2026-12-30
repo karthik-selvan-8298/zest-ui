@@ -85,6 +85,17 @@ function FieldDemo() {
   );
 }
 
+/** Read-only payload viewer that opens on the collapsible tree. */
+export const TreeView: Story = {
+  args: {
+    'aria-label': 'Delivery payload',
+    defaultValue: payload,
+    defaultView: 'tree',
+    readOnly: true,
+    rows: 11,
+  },
+};
+
 /** Controlled, inside a FormField: the label and helper text are wired to the textarea. */
 export const InFormField: Story = {
   render: () => <FieldDemo />,

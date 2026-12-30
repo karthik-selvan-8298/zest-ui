@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatJson, minifyJson, validateJson } from './json';
+import { formatJson, minifyJson, parseJsonTree, tokenizeJsonLine, validateJson } from './json';
 
 /** Whether the platform's own parser accepts the text. */
 function parses(text: string): boolean {
@@ -236,5 +236,129 @@ describe('minifyJson', () => {
 
   it('returns invalid JSON unchanged', () => {
     expect(minifyJson('[1, 2')).toBe('[1, 2');
+  });
+});
+
+describe('tokenizeJsonLine', () => {
+  const kinds = (line: string) => tokenizeJsonLine(line).map((t) => `${t.kind}:${t.text}`);
+
+  it('tells keys from string values', () => {
+    expect(kinds('  "name": "zest",')).toEqual([
+      'text:  ',
+      'key:"name"',
+      'punctuation::',
+      'text: ',
+      'string:"zest"',
+      'punctuation:,',
+    ]);
+    expect(kinds('"a" : 1')).toEqual(['key:"a"', 'text: ', 'punctuation::', 'text: ', 'number:1']);
+  });
+
+  it('classifies numbers, literals and punctuation', () => {
+    expect(kinds('[-1.5e+3, true, false, null]')).toEqual([
+      'punctuation:[',
+      'number:-1.5e+3',
+      'punctuation:,',
+      'text: ',
+      'literal:true',
+      'punctuation:,',
+      'text: ',
+      'literal:false',
+      'punctuation:,',
+      'text: ',
+      'literal:null',
+      'punctuation:]',
+    ]);
+  });
+
+  it('keeps escaped quotes and colons inside a string', () => {
+    expect(kinds('"say \\"hi\\": now": "a: b"')).toEqual([
+      'key:"say \\"hi\\": now"',
+      'punctuation::',
+      'text: ',
+      'string:"a: b"',
+    ]);
+  });
+
+  it('never fails on text that is not valid JSON', () => {
+    expect(kinds('"unterminated')).toEqual(['string:"unterminated']);
+    expect(kinds('{name: nullx, 12abc}')).toEqual([
+      'punctuation:{',
+      'text:name',
+      'punctuation::',
+      'text: nullx',
+      'punctuation:,',
+      'text: 12abc',
+      'punctuation:}',
+    ]);
+    expect(kinds('')).toEqual([]);
+    expect(kinds("  'single' // note")).toEqual(["text:  'single' // note"]);
+  });
+
+  it('loses no characters', () => {
+    const lines = [
+      '{"a":[1,2,{"b":null}],"c":"d"}',
+      '  "x" :  -0.5e10 , tru',
+      '\t"é😀\\u00e9"\t:\t[]',
+      '}}}]]]',
+    ];
+    for (const line of lines) {
+      expect(
+        tokenizeJsonLine(line)
+          .map((t) => t.text)
+          .join('')
+      ).toBe(line);
+    }
+  });
+});
+
+describe('parseJsonTree', () => {
+  it('builds objects, arrays and scalars in source order', () => {
+    expect(parseJsonTree('{"a": 1, "b": [true, "x", null], "c": {}}')).toEqual({
+      kind: 'object',
+      key: undefined,
+      children: [
+        { kind: 'number', key: '"a"', text: '1' },
+        {
+          kind: 'array',
+          key: '"b"',
+          children: [
+            { kind: 'literal', key: undefined, text: 'true' },
+            { kind: 'string', key: undefined, text: '"x"' },
+            { kind: 'literal', key: undefined, text: 'null' },
+          ],
+        },
+        { kind: 'object', key: '"c"', children: [] },
+      ],
+    });
+  });
+
+  it('accepts a scalar document', () => {
+    expect(parseJsonTree(' "only" ')).toEqual({ kind: 'string', key: undefined, text: '"only"' });
+  });
+
+  it('keeps what the text says: big numbers and duplicate keys', () => {
+    const tree = parseJsonTree('{"id": 12345678901234567890, "dup": 1.0, "dup": 2}');
+    expect(tree?.children?.map((node) => `${node.key}=${node.text}`)).toEqual([
+      '"id"=12345678901234567890',
+      '"dup"=1.0',
+      '"dup"=2',
+    ]);
+  });
+
+  it('returns null for invalid JSON', () => {
+    expect(parseJsonTree('{"a": }')).toBeNull();
+    expect(parseJsonTree('')).toBeNull();
+  });
+
+  it('handles very deep nesting', () => {
+    const depth = 50_000;
+    let node = parseJsonTree('['.repeat(depth) + ']'.repeat(depth));
+    let levels = 0;
+    while (node) {
+      levels += 1;
+      node = node.children?.[0] ?? null;
+    }
+    expect(levels).toBe(depth);
   });
 });
