@@ -171,6 +171,81 @@ describe('JsonInput', () => {
     expect(screen.queryByRole('button', { name: 'Minify' })).not.toBeInTheDocument();
   });
 
+  describe('validate={false}', () => {
+    const template = '{\n  "user": {{user.id}},\n  "tags": [\n    {{tags}}\n  ]\n}';
+
+    it('shows no status, error styling or error marker for text that is not JSON', () => {
+      render(<JsonInput aria-label="Payload" defaultValue={template} validate={false} />);
+      expect(field()).not.toHaveAttribute('aria-invalid');
+      expect(field()).not.toHaveAttribute('aria-describedby');
+      expect(document.querySelector('.zest-json-input__status')).toBeNull();
+      expect(document.querySelector('.zest-json-input__gutter-line[data-error]')).toBeNull();
+      const wrapper = field().closest('.zest-json-input');
+      expect(wrapper).not.toHaveAttribute('data-invalid');
+      expect(wrapper).not.toHaveAttribute('data-error');
+    });
+
+    it('does not confirm valid JSON either', () => {
+      render(<JsonInput aria-label="Payload" defaultValue="{}" validate={false} />);
+      expect(screen.queryByText('Valid JSON')).not.toBeInTheDocument();
+    });
+
+    it('reports no error to onValueChange', async () => {
+      const onValueChange = vi.fn();
+      render(<JsonInput aria-label="Payload" validate={false} onValueChange={onValueChange} />);
+      await userEvent.type(field(), '[[1,');
+      expect(onValueChange).toHaveBeenLastCalledWith('[1,', null);
+    });
+
+    it('announces nothing to screen readers', () => {
+      vi.useFakeTimers();
+      render(<JsonInput aria-label="Payload" defaultValue={template} validate={false} />);
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('has no Format or Minify, which need valid JSON', () => {
+      render(<JsonInput aria-label="Payload" defaultValue="{}" validate={false} />);
+      expect(screen.queryByRole('button', { name: 'Format' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Minify' })).not.toBeInTheDocument();
+    });
+
+    it('keeps line numbers, colours and folding', async () => {
+      render(<JsonInput aria-label="Payload" defaultValue={template} validate={false} />);
+      expect(lineNumbers()).toEqual(['1', '2', '3', '4', '5', '6']);
+      expect(
+        document.querySelector('.zest-json-input__highlight [data-token="key"]')
+      ).toHaveTextContent('"user"');
+      await userEvent.click(screen.getByRole('button', { name: 'Collapse line 3' }));
+      expect(lineNumbers()).toEqual(['1', '2', '3', '6']);
+    });
+
+    it('still shows an explicit error and keeps a consumer description', () => {
+      render(
+        <>
+          <JsonInput aria-label="Payload" validate={false} error aria-describedby="hint" />
+          <span id="hint">Rejected by the server</span>
+        </>
+      );
+      expect(field()).toHaveAttribute('aria-invalid', 'true');
+      expect(field()).toHaveAccessibleDescription('Rejected by the server');
+      expect(field().closest('.zest-json-input')).toHaveAttribute('data-error');
+    });
+
+    it('starts validating when turned back on', () => {
+      const { rerender } = render(
+        <JsonInput aria-label="Payload" defaultValue="[1,]" validate={false} />
+      );
+      rerender(<JsonInput aria-label="Payload" defaultValue="[1,]" validate />);
+      expect(
+        screen.getByText('Line 1, column 3: Trailing commas are not allowed')
+      ).toBeInTheDocument();
+      expect(field()).toHaveAttribute('aria-invalid', 'true');
+    });
+  });
+
   it('shows the error state for an external error on valid JSON', () => {
     render(<JsonInput aria-label="Payload" defaultValue="{}" error />);
     expect(field()).toHaveAttribute('aria-invalid', 'true');

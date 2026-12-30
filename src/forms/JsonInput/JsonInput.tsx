@@ -58,6 +58,15 @@ export interface JsonInputProps extends Omit<
   indent?: number | string;
   /** Hides the Format and Minify buttons (validation stays). */
   hideActions?: boolean;
+  /**
+   * Set to `false` for text that is not strict JSON, such as a payload
+   * template with `{{placeholders}}`. The field then shows no status line,
+   * error styling or error marker, reports `null` as the error, and has no
+   * Format / Minify (they need valid JSON). Line numbers, colours and
+   * folding stay. An explicit `error` still shows the error state.
+   * @default true
+   */
+  validate?: boolean;
 }
 
 /** Empty (or whitespace-only) text is "nothing entered", not a syntax error. */
@@ -184,6 +193,7 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
     onValueChange,
     indent = 2,
     hideActions = false,
+    validate = true,
     size = 'md',
     error,
     fullWidth,
@@ -204,7 +214,7 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
   const [value, setValue] = useControllableState<string>({
     value: valueProp,
     defaultValue,
-    onChange: (next) => onValueChange?.(next, syntaxErrorOf(next)),
+    onChange: (next) => onValueChange?.(next, validate ? syntaxErrorOf(next) : null),
   });
 
   const textareaRef = React.useRef<HTMLTextAreaElement | null>(null);
@@ -213,7 +223,10 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
   const gutterRef = React.useRef<HTMLDivElement | null>(null);
   React.useImperativeHandle(ref, () => textareaRef.current as HTMLTextAreaElement);
 
-  const syntaxError = React.useMemo(() => syntaxErrorOf(value), [value]);
+  const syntaxError = React.useMemo(
+    () => (validate ? syntaxErrorOf(value) : null),
+    [validate, value]
+  );
   const isEmpty = value.trim() === '';
   const statusId = React.useId();
 
@@ -295,7 +308,11 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
   // The visible status changes on every keystroke; announcing each change
   // would flood a screen reader, so a separate live region repeats the result
   // only once typing has paused.
-  const statusText = syntaxError ? describeError(syntaxError) : isEmpty ? '' : 'Valid JSON';
+  const statusText = syntaxError
+    ? describeError(syntaxError)
+    : isEmpty || !validate
+      ? ''
+      : 'Valid JSON';
   const [announcement, setAnnouncement] = React.useState('');
   React.useEffect(() => {
     const timer = setTimeout(() => setAnnouncement(statusText), ANNOUNCE_DELAY_MS);
@@ -409,8 +426,10 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
   };
 
   const canTransform = !isEmpty && !syntaxError;
-  // Nothing to run them on when the field can't be edited.
-  const showActions = !hideActions && !disabled && !readOnly;
+  // Nothing to run them on when the field can't be edited, and they only work
+  // on text known to be valid JSON.
+  const showActions = validate && !hideActions && !disabled && !readOnly;
+  const describedIds = [describedBy, validate ? statusId : undefined].filter(Boolean).join(' ');
 
   return (
     <div
@@ -472,7 +491,7 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
             disabled={disabled}
             readOnly={readOnly}
             error={Boolean(error) || syntaxError !== null}
-            aria-describedby={describedBy ? `${describedBy} ${statusId}` : statusId}
+            aria-describedby={describedIds || undefined}
             value={display}
             onChange={(event) => commitDisplay(event.target.value)}
             onKeyDown={handleKeyDown}
@@ -512,24 +531,26 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
         ) : null}
       </div>
 
-      <div id={statusId} className="zest-json-input__status">
-        {syntaxError ? (
-          <button
-            type="button"
-            className="zest-json-input__error zest-focusable"
-            title="Go to the error"
-            onClick={goToError}
-          >
-            <ErrorCircleIcon />
-            <span>{statusText}</span>
-          </button>
-        ) : isEmpty ? null : (
-          <span className="zest-json-input__valid">
-            <CheckCircleIcon />
-            <span>{statusText}</span>
-          </span>
-        )}
-      </div>
+      {validate ? (
+        <div id={statusId} className="zest-json-input__status">
+          {syntaxError ? (
+            <button
+              type="button"
+              className="zest-json-input__error zest-focusable"
+              title="Go to the error"
+              onClick={goToError}
+            >
+              <ErrorCircleIcon />
+              <span>{statusText}</span>
+            </button>
+          ) : isEmpty ? null : (
+            <span className="zest-json-input__valid">
+              <CheckCircleIcon />
+              <span>{statusText}</span>
+            </span>
+          )}
+        </div>
+      ) : null}
       <span role="status" className="zest-visually-hidden">
         {announcement}
       </span>

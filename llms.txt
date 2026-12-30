@@ -107,12 +107,15 @@ JsonInput: JSON editor field with no editor library — line numbers, coloured k
   folds the block at the caret, Ctrl+Shift+] unfolds), live validation ("Line 3, column 5: …" under the
   field; click it to jump to the error; the line number turns red), and Format / Minify icon buttons in
   the editor's top corner. value/defaultValue (string), onValueChange(text, error | null), indent
-  (2 | '\t'), hideActions, size, error, fullWidth, rows (8), disabled, readOnly (folds, no Format/Minify);
+  (2 | '\t'), hideActions, validate (default true), size, error, fullWidth, rows (8), disabled, readOnly
+  (folds, no Format/Minify);
   other props + ref → the <textarea>, className → the wrapper. Lines never soft-wrap. Empty text is not
   an error. Folding is a view only: value, validation, copy and form submission always use the full
   text — read it from value/onValueChange, never from the textarea element (it holds a placeholder for
   each folded block). Folding clears the browser's undo history. Format/Minify keep values as written
   (big integers, 1.0, duplicate keys survive). Not included: find, bracket matching.
+  validate={false}: for text that is not strict JSON (a template with {{placeholders}}) — no status
+  line, error styling or Format/Minify, error is always null; line numbers, colours, folding stay.
   validateJson(text) → { message, offset, line, column } | null, formatJson(text, indent?) and
   minifyJson(text) are exported — use validateJson to block a submit.
   <JsonInput aria-label="Payload" value={text} onValueChange={(next, err) => { setText(next); setErr(err); }} fullWidth />

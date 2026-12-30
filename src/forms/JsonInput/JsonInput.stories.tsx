@@ -98,6 +98,17 @@ export const ReadOnly: Story = {
   args: { 'aria-label': 'Delivery payload', defaultValue: payload, readOnly: true, rows: 9 },
 };
 
+/** `validate={false}`: for text that is not strict JSON, such as a template. */
+export const WithoutValidation: Story = {
+  args: {
+    'aria-label': 'Payload template',
+    defaultValue:
+      '{\n  "user": {{user.id}},\n  "event": "{{event.name}}",\n  "tags": [\n    {{tags}}\n  ]\n}',
+    validate: false,
+    rows: 7,
+  },
+};
+
 /** Controlled, inside a FormField: the label and helper text are wired to the textarea. */
 export const InFormField: Story = {
   render: () => <FieldDemo />,
