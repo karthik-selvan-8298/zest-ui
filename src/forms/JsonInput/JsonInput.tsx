@@ -24,6 +24,7 @@ import {
   toTextOffset,
   type Fold,
 } from './folding';
+import { indentGuides } from './guides';
 import {
   formatJson,
   minifyJson,
@@ -54,8 +55,8 @@ export type JsonInputView = 'formatted' | 'raw';
 
 /**
  * `value`/`onChange` are replaced by the string-based `value`/`onValueChange`.
- * `wrap` is fixed to off: line numbers, colours and folding rely on one text
- * line per visual line.
+ * `wrap` is fixed to off: colours, folding and indent guides rely on one
+ * text line per visual line.
  */
 export interface JsonInputProps extends Omit<
   TextareaProps,
@@ -88,13 +89,8 @@ export interface JsonInputProps extends Omit<
    * @default 'auto'
    */
   appearance?: 'auto' | 'dark';
-  /**
-   * The typeface of the text. `mono`: the code font, where columns line up.
-   * `sans`: the interface font, for a viewer that should read like the rest
-   * of the page.
-   * @default 'mono'
-   */
-  font?: 'mono' | 'sans';
+  /** Shows a line-number column beside the code. @default false */
+  lineNumbers?: boolean;
   /**
    * Read-only fields only: which view is shown. `formatted` pretty-prints
    * valid JSON for reading without changing `value`; `raw` shows `value`
@@ -109,7 +105,7 @@ export interface JsonInputProps extends Omit<
    * Set to `false` for text that is not strict JSON, such as a payload
    * template with `{{placeholders}}`. The field then shows no status line,
    * error styling or error marker, reports `null` as the error, and has no
-   * Format / Minify (they need valid JSON). Line numbers, colours, folding
+   * Format / Minify (they need valid JSON). Colours, folding, indent guides
    * and Copy stay. An explicit `error` still shows the error state.
    * @default true
    */
@@ -163,12 +159,37 @@ interface CodeLineProps {
   text: string;
   /** Placeholder characters of the active folds. */
   foldIds: string;
+  /** The line's nesting depth: how many indent guides run beside it. */
+  depth: number;
+  /** Columns per indent level. */
+  step: number;
+  /** The line holding the syntax error. */
+  error: boolean;
 }
 
 /** One coloured line. Memoised so an edit re-colours only the lines it changed. */
-const CodeLine = React.memo(function CodeLine({ text, foldIds }: CodeLineProps) {
+const CodeLine = React.memo(function CodeLine({
+  text,
+  foldIds,
+  depth,
+  step,
+  error,
+}: CodeLineProps) {
   const parts: React.ReactNode[] = [];
   tokenizeJsonLine(text).forEach((token, index) => {
+    if (token.kind === 'key') {
+      // The quotes stay (the text must remain JSON) but are drawn dim, so the
+      // name itself stands out.
+      const closed = token.text.length > 1 && token.text.endsWith('"');
+      parts.push(
+        <span key={index} data-token="key">
+          <span className="zest-json-input__quote">&quot;</span>
+          {token.text.slice(1, closed ? -1 : undefined)}
+          {closed ? <span className="zest-json-input__quote">&quot;</span> : null}
+        </span>
+      );
+      return;
+    }
     if (token.kind !== 'text') {
       parts.push(
         <span key={index} data-token={token.kind}>
@@ -192,24 +213,52 @@ const CodeLine = React.memo(function CodeLine({ text, foldIds }: CodeLineProps) 
     }
     if (plain) parts.push(plain);
   });
-  return <div className="zest-json-input__line">{parts}</div>;
+  return (
+    <div className="zest-json-input__line" data-error={error ? '' : undefined}>
+      {depth > 0 ? (
+        <span
+          className="zest-json-input__guides"
+          style={{ '--_depth': depth, '--_step': step } as React.CSSProperties}
+        />
+      ) : null}
+      {parts}
+    </div>
+  );
 });
 
 interface GutterLineProps {
-  /** Index of the display line, for the fold toggle. */
-  index: number;
   /** Line number in the real text. */
   number: number;
-  /** `open`: can be folded; `folded`: holds a fold; undefined: nothing to fold. */
-  fold: 'open' | 'folded' | undefined;
   error: boolean;
 }
 
-/** One gutter row: the line number and, where a block starts, its fold toggle. */
-const GutterLine = React.memo(function GutterLine({ index, number, fold, error }: GutterLineProps) {
+/** One row of the optional line-number column. */
+const GutterLine = React.memo(function GutterLine({ number, error }: GutterLineProps) {
   return (
     <div className="zest-json-input__gutter-line" data-error={error ? '' : undefined}>
-      <span aria-hidden>{number}</span>
+      {number}
+    </div>
+  );
+});
+
+interface FoldRowProps {
+  /** Index of the display line, for the fold toggle. */
+  index: number;
+  /** Line number in the real text, for the toggle's name. */
+  number: number;
+  /** `open`: can be folded; `folded`: holds a fold; undefined: nothing to fold. */
+  fold: 'open' | 'folded' | undefined;
+  /** The column at which the line's text starts: the arrow sits just before it. */
+  indent: number;
+}
+
+/**
+ * One row of the layer that holds the fold arrows. Every line gets a row so
+ * the arrows are placed by the same line layout as the text beneath them.
+ */
+const FoldRow = React.memo(function FoldRow({ index, number, fold, indent }: FoldRowProps) {
+  return (
+    <div className="zest-json-input__fold-row">
       {fold ? (
         // Not a tab stop: a long document would put dozens of them before the
         // field. Keyboard users fold with Ctrl+Shift+[ and ] instead.
@@ -217,26 +266,26 @@ const GutterLine = React.memo(function GutterLine({ index, number, fold, error }
           type="button"
           tabIndex={-1}
           className="zest-json-input__fold-toggle"
+          style={{ '--_indent': indent } as React.CSSProperties}
           data-line={index}
           aria-expanded={fold === 'open'}
           aria-label={`${fold === 'open' ? 'Collapse' : 'Expand'} line ${number}`}
         >
-          <ChevronRightIcon size="1em" />
+          <ChevronRightIcon size="0.85em" />
         </button>
-      ) : (
-        <span className="zest-json-input__fold-toggle" />
-      )}
+      ) : null}
     </div>
   );
 });
 
 /**
- * JSON editor field with line numbers, coloured keys and values, folding,
+ * JSON editor field with coloured keys and values, folding, indent guides, coloured keys and values, folding,
  * live validation that names the line and column of the first error, and
  * Format / Minify / Copy buttons. No editor library: it is a `<textarea>`
- * over a coloured copy of its text.
+ * over a coloured copy of its text. It looks the same whether editable or
+ * read-only.
  *
- * - **Folding:** the arrow beside a line number collapses that object or
+ * - **Folding:** the arrow in a block's indentation collapses that object or
  *   array to `{⋯}`; `Ctrl+Shift+[` folds the block at the caret and
  *   `Ctrl+Shift+]` unfolds. Folding is a view: `value`, validation and form
  *   submission always use the full text, and copying a folded block copies
@@ -250,7 +299,7 @@ const GutterLine = React.memo(function GutterLine({ index, number, fold, error }
  * - The icon buttons float over the top corner, or sit in a bar above or
  *   below the code with `actionsPlacement="top"` / `"bottom"`.
  *   `appearance="dark"` keeps the editor dark in both themes, and
- *   `font="sans"` sets the text in the interface font.
+ *   `lineNumbers` adds a line-number column.
  * - **Read-only fields** are viewers: valid JSON is pretty-printed for
  *   reading, and the Raw toggle shows `value` exactly as given, uncoloured.
  *   They show no "Valid JSON" line, only an error when the text is not JSON.
@@ -282,7 +331,7 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
     hideActions = false,
     actionsPlacement = 'floating',
     appearance = 'auto',
-    font = 'mono',
+    lineNumbers = false,
     validate = true,
     view: viewProp,
     defaultView = 'formatted',
@@ -314,6 +363,7 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
   const editorRef = React.useRef<HTMLDivElement | null>(null);
   const highlightRef = React.useRef<HTMLDivElement | null>(null);
   const gutterRef = React.useRef<HTMLDivElement | null>(null);
+  const foldsRef = React.useRef<HTMLDivElement | null>(null);
   React.useImperativeHandle(ref, () => textareaRef.current as HTMLTextAreaElement);
 
   const syntaxError = React.useMemo(
@@ -364,6 +414,9 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
     () => describeLines(lines, source, folds),
     [lines, source, folds]
   );
+
+  /** Where each line's text starts and how many indent guides it gets. */
+  const guides = React.useMemo(() => indentGuides(lines), [lines]);
 
   /** Where the error sits in the display text, and on which display line. */
   const errorAt = React.useMemo(() => {
@@ -437,7 +490,7 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
   }, [statusText]);
 
   // ── Scrolling ─────────────────────────────────────────────────────────
-  /** The textarea is the scroller; the colour layer and gutter follow it. */
+  /** The textarea is the scroller; the layers around it follow. */
   const syncScroll = React.useCallback(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
@@ -446,10 +499,18 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
       highlightRef.current.scrollLeft = textarea.scrollLeft;
     }
     if (gutterRef.current) gutterRef.current.scrollTop = textarea.scrollTop;
+    if (foldsRef.current) foldsRef.current.scrollTop = textarea.scrollTop;
     const editor = editorRef.current;
     if (!editor) return;
-    // Keeps the floating buttons clear of a classic (space-taking) scrollbar.
+    // The fold arrows are positioned across, not scrolled: see the CSS.
+    editor.style.setProperty('--_scroll-x', `${textarea.scrollLeft}px`);
+    // Keeps the floating buttons and the arrows clear of classic
+    // (space-taking) scrollbars.
     editor.style.setProperty('--_scrollbar', `${textarea.offsetWidth - textarea.clientWidth}px`);
+    editor.style.setProperty(
+      '--_scrollbar-x',
+      `${textarea.offsetHeight - textarea.clientHeight}px`
+    );
     // The buttons float over the ends of the first lines. A textarea can't be
     // scrolled past the end of its text, so once it is scrolled sideways they
     // step aside (see the CSS) instead of covering text for good.
@@ -646,37 +707,36 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
       data-full-width={fullWidth ? '' : undefined}
       data-disabled={disabled ? '' : undefined}
       data-appearance={appearance === 'dark' ? 'dark' : undefined}
-      data-font={font === 'sans' ? 'sans' : undefined}
     >
       <div ref={editorRef} className="zest-json-input__editor">
         {actionsPlacement === 'top' ? actions : null}
         <div className="zest-json-input__body">
-          <div
-            ref={gutterRef}
-            className="zest-json-input__gutter"
-            // Keeps focus (and the caret) in the textarea when a toggle is clicked.
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={(event) => {
-              const toggle = (event.target as Element).closest<HTMLElement>('button[data-line]');
-              if (toggle) toggleLine(Number(toggle.dataset.line));
-            }}
-          >
-            {lines.map((_, index) => (
-              <GutterLine
-                key={index}
-                index={index}
-                number={numbers[index] ?? index + 1}
-                fold={folded.has(index) ? 'folded' : targets.has(index) ? 'open' : undefined}
-                error={errorAt?.line === index}
-              />
-            ))}
-          </div>
+          {lineNumbers ? (
+            <div ref={gutterRef} className="zest-json-input__gutter" aria-hidden>
+              {lines.map((_, index) => (
+                <GutterLine
+                  key={index}
+                  number={numbers[index] ?? index + 1}
+                  error={errorAt?.line === index}
+                />
+              ))}
+            </div>
+          ) : null}
           <div className="zest-json-input__code">
             <div ref={highlightRef} className="zest-json-input__highlight" aria-hidden>
               {plain ? (
                 <div className="zest-json-input__line">{display}</div>
               ) : (
-                lines.map((line, index) => <CodeLine key={index} text={line} foldIds={foldIds} />)
+                lines.map((line, index) => (
+                  <CodeLine
+                    key={index}
+                    text={line}
+                    foldIds={foldIds}
+                    depth={guides.depths[index] ?? 0}
+                    step={guides.step}
+                    error={errorAt?.line === index}
+                  />
+                ))
               )}
             </div>
             <Textarea
@@ -706,6 +766,31 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
                 onScroll?.(event);
               }}
             />
+            {/* After the textarea, so the arrows are on top of it and clickable. */}
+            {plain ? null : (
+              <div
+                ref={foldsRef}
+                className="zest-json-input__folds"
+                // Keeps focus (and the caret) in the textarea when an arrow is clicked.
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={(event) => {
+                  const toggle = (event.target as Element).closest<HTMLElement>(
+                    'button[data-line]'
+                  );
+                  if (toggle) toggleLine(Number(toggle.dataset.line));
+                }}
+              >
+                {lines.map((_, index) => (
+                  <FoldRow
+                    key={index}
+                    index={index}
+                    number={numbers[index] ?? index + 1}
+                    fold={folded.has(index) ? 'folded' : targets.has(index) ? 'open' : undefined}
+                    indent={guides.indents[index] ?? 0}
+                  />
+                ))}
+              </div>
+            )}
           </div>
         </div>
         {actionsPlacement === 'top' ? null : actions}

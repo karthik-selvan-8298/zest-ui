@@ -102,24 +102,26 @@ Input / Textarea: bare controls (same look, no label). size 'sm'|'md', error, fu
   adornments (Input only).
 PasswordInput: TextField-less bare password control with visibility toggle.
 SearchInput: value/defaultValue/onValueChange (string), clear button built in.
-JsonInput: JSON editor field with no editor library — line numbers, coloured keys / strings / numbers /
-  literals, folding (the arrow beside a line number collapses that object/array to {⋯}; Ctrl+Shift+[
-  folds the block at the caret, Ctrl+Shift+] unfolds), live validation ("Line 3, column 5: …" under the
-  field; click it to jump to the error; the line number turns red), and icon buttons in the editor's
-  top corner: Format, Minify, Collapse all / Expand all (one toggle; folds every block inside the root)
-  and Copy (the whole text, folded blocks included). value/defaultValue (string),
-  onValueChange(text, error | null), indent (2 | '\t'), hideActions, validate (default true), size,
-  error, fullWidth, rows (8), disabled, readOnly, view/defaultView/onViewChange ('formatted' | 'raw';
-  read-only only), actionsPlacement ('floating' default | 'top' | 'bottom' = the same icon buttons in a bar
-  above / below the code, never covering text), appearance ('auto' default | 'dark' = fixed dark panel in both themes, like CodeBlock), font ('mono'
-  default | 'sans' = the interface font);
-  other props + ref → the <textarea>, className → the wrapper. Lines never soft-wrap. Empty text is not
-  an error. Folding is a view only: value, validation, copy and form submission always use the full
-  text — read it from value/onValueChange, never from the textarea element (it holds a placeholder for
-  each folded block, and the pretty-printed text when read-only). Folding clears the browser's undo history. Format/Minify keep values as written
-  (big integers, 1.0, duplicate keys survive). Not included: find, bracket matching.
+JsonInput: JSON editor field with no editor library, with one look whether editable or read-only —
+  coloured keys / strings / numbers / literals (key quotes dimmed), indent guides, folding (the arrow
+  in a block's indentation collapses that object/array to {⋯}; Ctrl+Shift+[ folds the block at the
+  caret, Ctrl+Shift+] unfolds), live validation ("Line 3, column 5: …" under the field; click it to
+  jump to the error; that line is tinted red), and icon buttons in the editor's top corner: Format,
+  Minify, Collapse all / Expand all (one toggle; folds every block inside the root) and Copy (the
+  whole text, folded blocks included). value/defaultValue (string), onValueChange(text, error | null),
+  indent (2 | '\t'), hideActions, validate (default true), size, error, fullWidth, rows (8), disabled,
+  readOnly, view/defaultView/onViewChange ('formatted' | 'raw'; read-only only), actionsPlacement
+  ('floating' default | 'top' | 'bottom' = the same icon buttons in a bar above / below the code,
+  never covering text), appearance ('auto' default | 'dark' = fixed dark panel in both themes, like
+  CodeBlock), lineNumbers (default false = no line-number column);
+  other props + ref → the <textarea>, className → the wrapper. Monospace; lines never soft-wrap. Empty
+  text is not an error. Folding is a view only: value, validation, copy and form submission always use
+  the full text — read it from value/onValueChange, never from the textarea element (it holds a
+  placeholder for each folded block, and the pretty-printed text when read-only). Folding clears the
+  browser's undo history. Format/Minify keep values as written (big integers, 1.0, duplicate keys
+  survive). Not included: find, bracket matching.
   validate={false}: for text that is not strict JSON (a template with {{placeholders}}) — no status
-  line, error styling or Format/Minify, error is always null; line numbers, colours, folding, Copy stay.
+  line, error styling or Format/Minify, error is always null; colours, guides, folding, Copy stay.
   readOnly = a viewer (e.g. an API response body): valid JSON is pretty-printed for reading without
   changing value, blocks fold, Copy copies the view that is showing, and a Raw toggle shows value
   exactly as given, uncoloured. No Format/Minify, and no "Valid JSON" line: a read-only field only

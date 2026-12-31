@@ -1,9 +1,15 @@
 .zest-json-input {
-  /* Shared by the textarea, its colour layer and the gutter so
-     their text lines up to the pixel. */
+  /* Shared by the textarea and the layers around it so their text lines up
+     to the pixel. */
   --_pad-y: var(--zest-space-3);
   --_pad-x: var(--zest-space-3);
-  --_line-height: calc(var(--zest-font-size-sm) * var(--zest-line-height-normal));
+  /* A little airier than body text; a whole or half pixel, so stacked lines
+     never drift between layers. */
+  --_line-height: calc(var(--zest-font-size-sm) * var(--zest-line-height-normal) + 2px);
+  /* Room before the text for the fold arrow of a line that isn't indented. */
+  --_lane: 2ch;
+  /* Where the text starts, inside the code area. */
+  --_text-start: calc(var(--_pad-x) + var(--_lane));
 
   position: relative; /* containing block for the visually hidden live region */
   display: inline-flex;
@@ -113,19 +119,6 @@
   background: var(--zest-color-code-surface);
 }
 
-/* ── Interface font (font="sans") ─────────────────────────────────────── */
-/* The textarea draws its text as one run; the colour layer splits the same
-   text into a span per token. Kerning and ligatures would be applied inside
-   the run but not across the spans, so the two would drift apart along a
-   line. Without them every glyph has a fixed advance and they stay aligned.
-   Set on the box so both layers inherit it (the textarea through its
-   `font: inherit`, which would override a rule aimed at it directly). */
-.zest-json-input[data-font='sans'] .zest-json-input__editor {
-  font-family: var(--zest-font-family-sans);
-  font-kerning: none;
-  font-variant-ligatures: none;
-}
-
 /* ── Button bar (actionsPlacement="top" | "bottom") ───────────────────── */
 .zest-json-input__toolbar {
   display: flex;
@@ -146,7 +139,7 @@
   border-block-start: 1px solid var(--zest-color-border);
 }
 
-/* ── Body: gutter + code ──────────────────────────────────────────────── */
+/* ── Body: line numbers + code ────────────────────────────────────────── */
 .zest-json-input__body {
   display: flex;
   flex: 1;
@@ -154,26 +147,23 @@
   min-height: 0;
 }
 
-/* ── Gutter: line numbers and fold toggles ────────────────────────────── */
+/* ── Line numbers (lineNumbers) ───────────────────────────────────────── */
 .zest-json-input__gutter {
   flex: none;
   box-sizing: border-box;
-  /* digits + the toggle column + padding */
-  min-width: calc(var(--_digits, 1) * 1ch + 1.25em + var(--zest-space-2) + var(--zest-space-1));
-  padding-block: var(--_pad-y);
-  padding-inline: var(--zest-space-2) var(--zest-space-1);
+  min-width: calc(var(--_digits, 1) * 1ch + var(--zest-space-2) * 2);
+  padding: var(--_pad-y) var(--zest-space-2);
   overflow: hidden; /* scrolled from script, in step with the textarea */
   /* Its own content must not size the row: the textarea sets the height and
      the gutter stretches to it (the width comes from min-width above). */
   contain: size;
   border-inline-end: 1px solid var(--zest-color-border);
   color: var(--zest-color-text-secondary);
+  text-align: end;
   user-select: none;
 }
 
 .zest-json-input__gutter-line {
-  display: flex;
-  justify-content: flex-end;
   height: var(--_line-height);
 }
 
@@ -182,42 +172,10 @@
   font-weight: var(--zest-font-weight-bold);
 }
 
-/* The toggle column: a button where a block starts, an empty cell elsewhere. */
-.zest-json-input__fold-toggle {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 1.25em;
-  height: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  background: none;
-  color: var(--zest-color-text-secondary);
-  font: inherit;
-}
-
-button.zest-json-input__fold-toggle {
-  cursor: pointer;
-}
-
-button.zest-json-input__fold-toggle:hover {
-  background: var(--zest-color-surface-hover);
-  color: var(--zest-color-text-primary);
-}
-
-.zest-json-input__fold-toggle > svg {
-  transition: transform var(--zest-duration-fast) var(--zest-ease-standard);
-}
-
-.zest-json-input__fold-toggle[aria-expanded='true'] > svg {
-  transform: rotate(90deg);
-}
-
 /* The textarea can scroll further than its copies when a scrollbar takes
    space from it; this slack keeps them able to follow to the very end. */
 .zest-json-input__gutter::after,
+.zest-json-input__folds::after,
 .zest-json-input__highlight::after {
   content: '';
   display: block;
@@ -236,15 +194,102 @@ button.zest-json-input__fold-toggle:hover {
   inset: 0;
   box-sizing: border-box;
   padding: var(--_pad-y) var(--_pad-x);
+  padding-inline-start: var(--_text-start);
   overflow: hidden; /* scrolled from script, in step with the textarea */
   white-space: pre;
   pointer-events: none;
 }
 
 .zest-json-input__line {
+  position: relative; /* for the indent guides */
   width: max-content;
+  min-width: 100%;
   min-height: var(--_line-height);
   padding-inline-end: 3rem; /* horizontal slack, see the ::after note above */
+}
+
+/* The line with the syntax error: tinted from edge to edge. The shadow
+   carries the tint across the padding before the text. */
+.zest-json-input__line[data-error] {
+  --_tint: color-mix(in srgb, var(--zest-color-error) 12%, transparent);
+
+  background: var(--_tint);
+  box-shadow: calc(var(--_text-start) * -1) 0 0 var(--_tint);
+}
+
+/* ── Indent guides ────────────────────────────────────────────────────── */
+/* One hairline per nesting level, each centred under the fold arrow of the
+   block it belongs to (an arrow fills the two columns before its line). */
+.zest-json-input__guides {
+  /* Whole pixels where the browser can round, so every hairline is crisp. */
+  --_step-width: calc(var(--_step) * 1ch);
+
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: -1ch;
+  width: calc(var(--_depth) * var(--_step-width));
+  background: repeating-linear-gradient(
+    to right,
+    var(--zest-color-border) 0 1px,
+    transparent 1px var(--_step-width)
+  );
+}
+
+@supports (width: round(nearest, 1ch, 1px)) {
+  .zest-json-input__guides {
+    --_step-width: round(nearest, calc(var(--_step) * 1ch), 1px);
+  }
+}
+
+/* ── Fold arrows ──────────────────────────────────────────────────────── */
+/* A layer over the textarea with a row per line. Only the arrows take the
+   pointer; everywhere else clicks reach the text. It stops short of classic
+   scrollbars so an arrow never sits on one. */
+.zest-json-input__folds {
+  position: absolute;
+  inset: 0 var(--_scrollbar, 0px) var(--_scrollbar-x, 0px) 0;
+  box-sizing: border-box;
+  padding-block: var(--_pad-y);
+  overflow: hidden; /* scrolled from script, in step with the textarea */
+  pointer-events: none;
+}
+
+.zest-json-input__fold-row {
+  position: relative;
+  height: var(--_line-height);
+}
+
+/* Fills the two columns before the line's text. Across, it is positioned
+   rather than scrolled: the layer has no width of its own to scroll. */
+.zest-json-input__fold-toggle {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(var(--_pad-x) + var(--_indent) * 1ch - var(--_scroll-x, 0px));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--_lane);
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--zest-color-text-secondary);
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.zest-json-input__fold-toggle:hover {
+  background: var(--zest-color-surface-hover);
+  color: var(--zest-color-text-primary);
+}
+
+.zest-json-input__fold-toggle > svg {
+  transition: transform var(--zest-duration-fast) var(--zest-ease-standard);
+}
+
+.zest-json-input__fold-toggle[aria-expanded='true'] > svg {
+  transform: rotate(90deg);
 }
 
 /* The class is repeated to out-rank every .zest-textarea state rule
@@ -258,6 +303,7 @@ button.zest-json-input__fold-toggle:hover {
   display: block;
   width: 100%;
   padding: var(--_pad-y) var(--_pad-x);
+  padding-inline-start: var(--_text-start);
   border-radius: 0;
   background: transparent;
   box-shadow: none;
@@ -353,12 +399,14 @@ button.zest-json-input__fold-toggle:hover {
   color: var(--zest-color-warning-subtle-text);
 }
 
-.zest-json-input [data-token='punctuation'] {
+.zest-json-input [data-token='punctuation'],
+.zest-json-input .zest-json-input__quote {
   color: var(--zest-color-text-secondary);
 }
 
 .zest-json-input[data-disabled] .zest-json-input__highlight,
-.zest-json-input[data-disabled] .zest-json-input__highlight [data-token] {
+.zest-json-input[data-disabled] .zest-json-input__highlight [data-token],
+.zest-json-input[data-disabled] .zest-json-input__highlight .zest-json-input__quote {
   color: var(--zest-color-text-disabled);
 }
 
