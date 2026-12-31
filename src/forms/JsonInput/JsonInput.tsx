@@ -89,6 +89,13 @@ export interface JsonInputProps extends Omit<
    */
   appearance?: 'auto' | 'dark';
   /**
+   * The typeface of the text. `mono`: the code font, where columns line up.
+   * `sans`: the interface font, for a viewer that should read like the rest
+   * of the page.
+   * @default 'mono'
+   */
+  font?: 'mono' | 'sans';
+  /**
    * Read-only fields only: which view is shown. `formatted` pretty-prints
    * valid JSON for reading without changing `value`; `raw` shows `value`
    * exactly as given, uncoloured. Use when controlled.
@@ -242,9 +249,11 @@ const GutterLine = React.memo(function GutterLine({ index, number, fold, error }
  *   folded.
  * - The icon buttons float over the top corner, or sit in a bar above or
  *   below the code with `actionsPlacement="top"` / `"bottom"`.
- *   `appearance="dark"` keeps the editor dark in both themes.
+ *   `appearance="dark"` keeps the editor dark in both themes, and
+ *   `font="sans"` sets the text in the interface font.
  * - **Read-only fields** are viewers: valid JSON is pretty-printed for
  *   reading, and the Raw toggle shows `value` exactly as given, uncoloured.
+ *   They show no "Valid JSON" line, only an error when the text is not JSON.
  *   `value` and the submitted form value are never reformatted.
  *
  * `className` styles the wrapper; other props and the ref go to the
@@ -273,6 +282,7 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
     hideActions = false,
     actionsPlacement = 'floating',
     appearance = 'auto',
+    font = 'mono',
     validate = true,
     view: viewProp,
     defaultView = 'formatted',
@@ -411,11 +421,15 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
   // The visible status changes on every keystroke; announcing each change
   // would flood a screen reader, so a separate live region repeats the result
   // only once typing has paused.
+  // A read-only field is not being typed into, so it has nothing to confirm:
+  // it only speaks up when its text is not valid JSON.
   const statusText = syntaxError
     ? describeError(syntaxError)
-    : isEmpty || !validate
+    : isEmpty || !validate || readOnly
       ? ''
       : 'Valid JSON';
+  /** An editable field keeps the line reserved so typing doesn't move the layout. */
+  const showStatus = validate && (!readOnly || syntaxError !== null);
   const [announcement, setAnnouncement] = React.useState('');
   React.useEffect(() => {
     const timer = setTimeout(() => setAnnouncement(statusText), ANNOUNCE_DELAY_MS);
@@ -615,7 +629,7 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
       {rawToggle}
     </div>
   ) : null;
-  const describedIds = [describedBy, validate ? statusId : undefined].filter(Boolean).join(' ');
+  const describedIds = [describedBy, showStatus ? statusId : undefined].filter(Boolean).join(' ');
 
   return (
     <div
@@ -632,6 +646,7 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
       data-full-width={fullWidth ? '' : undefined}
       data-disabled={disabled ? '' : undefined}
       data-appearance={appearance === 'dark' ? 'dark' : undefined}
+      data-font={font === 'sans' ? 'sans' : undefined}
     >
       <div ref={editorRef} className="zest-json-input__editor">
         {actionsPlacement === 'top' ? actions : null}
@@ -696,7 +711,7 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
         {actionsPlacement === 'top' ? null : actions}
       </div>
 
-      {validate ? (
+      {showStatus ? (
         <div id={statusId} className="zest-json-input__status">
           {syntaxError ? (
             <button
