@@ -760,6 +760,27 @@ describe('JsonInput', () => {
       expect(formData.get('payload')).toBe(body);
     });
 
+    it('does not confirm valid JSON: no status line and nothing announced', () => {
+      vi.useFakeTimers();
+      render(<JsonInput aria-label="Payload" value={body} readOnly aria-describedby="extra" />);
+      expect(screen.queryByText('Valid JSON')).not.toBeInTheDocument();
+      expect(document.querySelector('.zest-json-input__status')).toBeNull();
+      // No dangling reference to the status line that isn't there.
+      expect(field()).toHaveAttribute('aria-describedby', 'extra');
+      act(() => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('still reports an error, and describes the field with it', () => {
+      render(<JsonInput aria-label="Payload" value='{"a":1,}' readOnly />);
+      const message = screen.getByText('Line 1, column 7: Trailing commas are not allowed');
+      expect(message).toBeInTheDocument();
+      expect(field()).toHaveAccessibleDescription(message.textContent ?? '');
+      expect(field().closest('.zest-json-input')).toHaveAttribute('data-invalid');
+    });
+
     it('shows text that is not valid JSON as it is, with its error', () => {
       render(<JsonInput aria-label="Payload" value="<html>Bad gateway</html>" readOnly />);
       expect(field().value).toBe('<html>Bad gateway</html>');
@@ -871,6 +892,13 @@ describe('JsonInput', () => {
     it('marks the field for the fixed dark panel', () => {
       render(<JsonInput aria-label="Payload" defaultValue="[1]" appearance="dark" />);
       expect(root()).toHaveAttribute('data-appearance', 'dark');
+    });
+
+    it('uses the code font unless font="sans" is set', () => {
+      const { rerender } = render(<JsonInput aria-label="Payload" defaultValue="[1]" />);
+      expect(root()).not.toHaveAttribute('data-font');
+      rerender(<JsonInput aria-label="Payload" defaultValue="[1]" font="sans" />);
+      expect(root()).toHaveAttribute('data-font', 'sans');
     });
 
     it('has no axe violations as a dark viewer with a button bar', async () => {

@@ -113,6 +113,19 @@
   background: var(--zest-color-code-surface);
 }
 
+/* ── Interface font (font="sans") ─────────────────────────────────────── */
+/* The textarea draws its text as one run; the colour layer splits the same
+   text into a span per token. Kerning and ligatures would be applied inside
+   the run but not across the spans, so the two would drift apart along a
+   line. Without them every glyph has a fixed advance and they stay aligned.
+   Set on the box so both layers inherit it (the textarea through its
+   `font: inherit`, which would override a rule aimed at it directly). */
+.zest-json-input[data-font='sans'] .zest-json-input__editor {
+  font-family: var(--zest-font-family-sans);
+  font-kerning: none;
+  font-variant-ligatures: none;
+}
+
 /* ── Button bar (actionsPlacement="top" | "bottom") ───────────────────── */
 .zest-json-input__toolbar {
   display: flex;

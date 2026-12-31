@@ -138,6 +138,18 @@ export const Dark: Story = {
   args: { 'aria-label': 'Payload', defaultValue: payload, appearance: 'dark', rows: 9 },
 };
 
+/** `font="sans"`: the text in the interface font instead of the code font. */
+export const SansFont: Story = {
+  args: {
+    'aria-label': 'Response body',
+    value: responseBody,
+    readOnly: true,
+    appearance: 'dark',
+    font: 'sans',
+    rows: 12,
+  },
+};
+
 /** A response viewer: read-only, buttons on top, fixed dark panel. */
 export const DarkViewer: Story = {
   args: {

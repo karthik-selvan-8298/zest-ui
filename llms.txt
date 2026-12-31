@@ -111,7 +111,8 @@ JsonInput: JSON editor field with no editor library — line numbers, coloured k
   onValueChange(text, error | null), indent (2 | '\t'), hideActions, validate (default true), size,
   error, fullWidth, rows (8), disabled, readOnly, view/defaultView/onViewChange ('formatted' | 'raw';
   read-only only), actionsPlacement ('floating' default | 'top' | 'bottom' = the same icon buttons in a bar
-  above / below the code, never covering text), appearance ('auto' default | 'dark' = fixed dark panel in both themes, like CodeBlock);
+  above / below the code, never covering text), appearance ('auto' default | 'dark' = fixed dark panel in both themes, like CodeBlock), font ('mono'
+  default | 'sans' = the interface font);
   other props + ref → the <textarea>, className → the wrapper. Lines never soft-wrap. Empty text is not
   an error. Folding is a view only: value, validation, copy and form submission always use the full
   text — read it from value/onValueChange, never from the textarea element (it holds a placeholder for
@@ -121,7 +122,8 @@ JsonInput: JSON editor field with no editor library — line numbers, coloured k
   line, error styling or Format/Minify, error is always null; line numbers, colours, folding, Copy stay.
   readOnly = a viewer (e.g. an API response body): valid JSON is pretty-printed for reading without
   changing value, blocks fold, Copy copies the view that is showing, and a Raw toggle shows value
-  exactly as given, uncoloured. No Format/Minify. Pass the body as received — don't pre-format it.
+  exactly as given, uncoloured. No Format/Minify, and no "Valid JSON" line: a read-only field only
+  shows a status when its text is not valid JSON. Pass the body as received — don't pre-format it.
   <JsonInput aria-label="Response body" value={body} readOnly actionsPlacement="top" appearance="dark" fullWidth />
   validateJson(text) → { message, offset, line, column } | null, formatJson(text, indent?) and
   minifyJson(text) are exported — use validateJson to block a submit.
