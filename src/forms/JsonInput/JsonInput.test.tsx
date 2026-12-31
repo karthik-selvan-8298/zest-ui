@@ -10,11 +10,11 @@ import { formatJson } from './json';
 const field = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Payload' });
 const format = () => screen.getByRole('button', { name: 'Format' });
 const minify = () => screen.getByRole('button', { name: 'Minify' });
-/** The line numbers shown in the gutter, top to bottom. */
+/** The line numbers shown with `lineNumbers`, top to bottom. */
 const lineNumbers = () =>
-  [...document.querySelectorAll('.zest-json-input__gutter-line > span[aria-hidden]')].map(
-    (el) => el.textContent
-  );
+  [...document.querySelectorAll('.zest-json-input__gutter-line')].map((el) => el.textContent);
+/** The line tinted as holding the syntax error. */
+const errorLine = () => document.querySelector('.zest-json-input__line[data-error]');
 
 describe('JsonInput', () => {
   afterEach(() => {
@@ -180,7 +180,7 @@ describe('JsonInput', () => {
       expect(field()).not.toHaveAttribute('aria-invalid');
       expect(field()).not.toHaveAttribute('aria-describedby');
       expect(document.querySelector('.zest-json-input__status')).toBeNull();
-      expect(document.querySelector('.zest-json-input__gutter-line[data-error]')).toBeNull();
+      expect(errorLine()).toBeNull();
       const wrapper = field().closest('.zest-json-input');
       expect(wrapper).not.toHaveAttribute('data-invalid');
       expect(wrapper).not.toHaveAttribute('data-error');
@@ -214,7 +214,9 @@ describe('JsonInput', () => {
     });
 
     it('keeps line numbers, colours and folding', async () => {
-      render(<JsonInput aria-label="Payload" defaultValue={template} validate={false} />);
+      render(
+        <JsonInput aria-label="Payload" defaultValue={template} validate={false} lineNumbers />
+      );
       expect(lineNumbers()).toEqual(['1', '2', '3', '4', '5', '6']);
       expect(
         document.querySelector('.zest-json-input__highlight [data-token="key"]')
@@ -268,15 +270,80 @@ describe('JsonInput', () => {
     expect(field()).toHaveAttribute('rows', '4');
   });
 
-  it('numbers every line and marks the line with the error', async () => {
-    render(<JsonInput aria-label="Payload" defaultValue={'{\n  "a": 1,\n  "b": [1, 2,]\n}'} />);
+  it('shows no line numbers unless asked', () => {
+    render(<JsonInput aria-label="Payload" defaultValue={'{\n  "a": 1\n}'} />);
+    expect(document.querySelector('.zest-json-input__gutter')).toBeNull();
+    expect(lineNumbers()).toEqual([]);
+  });
+
+  it('lineNumbers: numbers every line and marks the number of the error line', async () => {
+    render(
+      <JsonInput
+        aria-label="Payload"
+        defaultValue={'{\n  "a": 1,\n  "b": [1, 2,]\n}'}
+        lineNumbers
+      />
+    );
     expect(lineNumbers()).toEqual(['1', '2', '3', '4']);
     const marked = document.querySelectorAll('.zest-json-input__gutter-line[data-error]');
     expect(marked).toHaveLength(1);
     expect(marked[0]).toHaveTextContent('3');
+    // The numbers repeat what the text already says: hidden from screen readers.
+    expect(document.querySelector('.zest-json-input__gutter')).toHaveAttribute('aria-hidden');
 
     await userEvent.type(field(), '{Enter}');
     expect(lineNumbers()).toEqual(['1', '2', '3', '4', '5']);
+  });
+
+  it('tints the line with the error, with or without line numbers', async () => {
+    render(<JsonInput aria-label="Payload" defaultValue={'{\n  "a": 1,\n  "b": [1, 2,]\n}'} />);
+    expect(document.querySelectorAll('.zest-json-input__line[data-error]')).toHaveLength(1);
+    expect(errorLine()).toHaveTextContent('"b": [1, 2,]');
+    await userEvent.clear(field());
+    expect(errorLine()).toBeNull();
+  });
+
+  it('draws the quotes of a key apart from its name, so they can be dimmed', () => {
+    render(<JsonInput aria-label="Payload" defaultValue={'{\n  "name": "x",\n  "half'} />);
+    const [key] = document.querySelectorAll('.zest-json-input__highlight [data-token="key"]');
+    expect(key).toHaveTextContent('"name"');
+    expect(key?.querySelectorAll('.zest-json-input__quote')).toHaveLength(2);
+    // The layer still mirrors the textarea character for character.
+    const layer = [...document.querySelectorAll('.zest-json-input__line')]
+      .map((el) => el.textContent)
+      .join('\n');
+    expect(layer).toBe(field().value);
+  });
+
+  it('draws an indent guide per nesting level', () => {
+    render(
+      <JsonInput
+        aria-label="Payload"
+        defaultValue={'{\n  "a": {\n    "b": [\n      1\n    ]\n  }\n}'}
+      />
+    );
+    const depths = [...document.querySelectorAll('.zest-json-input__line')].map((line) =>
+      line
+        .querySelector<HTMLElement>('.zest-json-input__guides')
+        ?.style.getPropertyValue('--_depth')
+    );
+    expect(depths).toEqual([undefined, '1', '2', '3', '2', '1', undefined]);
+  });
+
+  it('puts each fold arrow at the indentation of its line', () => {
+    render(
+      <JsonInput
+        aria-label="Payload"
+        defaultValue={'{\n  "a": {\n    "b": [\n      1\n    ]\n  }\n}'}
+      />
+    );
+    const indentOfArrow = (line: number) =>
+      screen
+        .getByRole('button', { name: `Collapse line ${line}` })
+        .style.getPropertyValue('--_indent');
+    expect([1, 2, 3].map(indentOfArrow)).toEqual(['0', '2', '4']);
+    // One arrow row per line, so the arrows line up with the text.
+    expect(document.querySelectorAll('.zest-json-input__fold-row')).toHaveLength(7);
   });
 
   it('colours keys, strings, numbers and literals in a copy of the text', async () => {
@@ -299,16 +366,21 @@ describe('JsonInput', () => {
     expect(copy()).toBe(field().value);
   });
 
-  it('keeps the colour layer and the line numbers scrolled with the textarea', () => {
-    render(<JsonInput aria-label="Payload" defaultValue={'[\n1\n]'} />);
+  it('keeps the colour layer, fold arrows and line numbers scrolled with the textarea', () => {
+    render(<JsonInput aria-label="Payload" defaultValue={'[\n1\n]'} lineNumbers />);
     const layer = document.querySelector('.zest-json-input__highlight') as HTMLElement;
     const gutter = document.querySelector('.zest-json-input__gutter') as HTMLElement;
+    const arrows = document.querySelector('.zest-json-input__folds') as HTMLElement;
+    const editor = document.querySelector('.zest-json-input__editor') as HTMLElement;
     field().scrollTop = 42;
     field().scrollLeft = 7;
     fireEvent.scroll(field());
     expect(layer.scrollTop).toBe(42);
     expect(layer.scrollLeft).toBe(7);
     expect(gutter.scrollTop).toBe(42);
+    expect(arrows.scrollTop).toBe(42);
+    // Across, the arrows are positioned from this rather than scrolled.
+    expect(editor.style.getPropertyValue('--_scroll-x')).toBe('7px');
   });
 
   it('never soft-wraps: one text line is one visual line', () => {
@@ -346,7 +418,14 @@ describe('JsonInput', () => {
 
     it('collapses a block to a placeholder and skips its line numbers', async () => {
       const onValueChange = vi.fn();
-      render(<JsonInput aria-label="Payload" defaultValue={text} onValueChange={onValueChange} />);
+      render(
+        <JsonInput
+          aria-label="Payload"
+          defaultValue={text}
+          onValueChange={onValueChange}
+          lineNumbers
+        />
+      );
       await userEvent.click(collapse(3));
 
       expect(shown()).toBe('{\n  "id": 7,\n  "tags": [⋯],\n  "meta": {\n    "ok": true\n  }\n}');
@@ -361,7 +440,7 @@ describe('JsonInput', () => {
     });
 
     it('expands again', async () => {
-      render(<JsonInput aria-label="Payload" defaultValue={text} />);
+      render(<JsonInput aria-label="Payload" defaultValue={text} lineNumbers />);
       await userEvent.click(collapse(3));
       await userEvent.click(expand(3));
       expect(field()).toHaveValue(text);
@@ -370,7 +449,7 @@ describe('JsonInput', () => {
     });
 
     it('folds several blocks, and an outer block over inner ones', async () => {
-      render(<JsonInput aria-label="Payload" defaultValue={text} />);
+      render(<JsonInput aria-label="Payload" defaultValue={text} lineNumbers />);
       await userEvent.click(collapse(3));
       await userEvent.click(collapse(7));
       expect(shown()).toBe('{\n  "id": 7,\n  "tags": [⋯],\n  "meta": {⋯}\n}');
@@ -503,10 +582,8 @@ describe('JsonInput', () => {
       const broken = '{\n  "tags": [\n    1,\n    2,\n  ]\n}';
       render(<JsonInput aria-label="Payload" defaultValue={broken} />);
       await userEvent.click(collapse(2));
-      // The error is inside the fold, so its (only visible) line is marked.
-      expect(document.querySelector('.zest-json-input__gutter-line[data-error]')).toHaveTextContent(
-        '2'
-      );
+      // The error is inside the fold, so the line holding the fold is tinted.
+      expect(errorLine()).toHaveTextContent(/^\s*"tags": \[.\]$/);
       await userEvent.click(screen.getByRole('button', { name: /^Line 4, column 6:/ }));
       expect(field()).toHaveValue(broken);
       expect(field()).toHaveFocus();
@@ -618,7 +695,14 @@ describe('JsonInput', () => {
 
     it('folds every block inside the root, then expands everything again', async () => {
       const onValueChange = vi.fn();
-      render(<JsonInput aria-label="Payload" defaultValue={text} onValueChange={onValueChange} />);
+      render(
+        <JsonInput
+          aria-label="Payload"
+          defaultValue={text}
+          onValueChange={onValueChange}
+          lineNumbers
+        />
+      );
       await userEvent.click(collapseAll());
       expect(shown()).toBe('{\n  "id": 7,\n  "tags": [⋯],\n  "meta": {⋯}\n}');
       expect(lineNumbers()).toEqual(['1', '2', '3', '6', '11']);
@@ -681,7 +765,15 @@ describe('JsonInput', () => {
 
     it('Raw shows the text exactly as given, without colours or fold toggles', async () => {
       const onViewChange = vi.fn();
-      render(<JsonInput aria-label="Payload" value={body} readOnly onViewChange={onViewChange} />);
+      render(
+        <JsonInput
+          aria-label="Payload"
+          value={body}
+          readOnly
+          onViewChange={onViewChange}
+          lineNumbers
+        />
+      );
       expect(screen.getAllByRole('button', { name: /^Collapse line/ }).length).toBeGreaterThan(0);
 
       await userEvent.click(raw());
@@ -892,13 +984,6 @@ describe('JsonInput', () => {
     it('marks the field for the fixed dark panel', () => {
       render(<JsonInput aria-label="Payload" defaultValue="[1]" appearance="dark" />);
       expect(root()).toHaveAttribute('data-appearance', 'dark');
-    });
-
-    it('uses the code font unless font="sans" is set', () => {
-      const { rerender } = render(<JsonInput aria-label="Payload" defaultValue="[1]" />);
-      expect(root()).not.toHaveAttribute('data-font');
-      rerender(<JsonInput aria-label="Payload" defaultValue="[1]" font="sans" />);
-      expect(root()).toHaveAttribute('data-font', 'sans');
     });
 
     it('has no axe violations as a dark viewer with a button bar', async () => {

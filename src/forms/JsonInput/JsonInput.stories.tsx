@@ -85,7 +85,7 @@ function FieldDemo() {
   );
 }
 
-/** A block folded from the gutter: line numbers skip the hidden lines. */
+/** A block folded with the arrow in its indentation. */
 export const Folded: Story = {
   args: { 'aria-label': 'Payload', defaultValue: payload, rows: 9 },
   play: async ({ canvas, userEvent }) => {
@@ -138,16 +138,9 @@ export const Dark: Story = {
   args: { 'aria-label': 'Payload', defaultValue: payload, appearance: 'dark', rows: 9 },
 };
 
-/** `font="sans"`: the text in the interface font instead of the code font. */
-export const SansFont: Story = {
-  args: {
-    'aria-label': 'Response body',
-    value: responseBody,
-    readOnly: true,
-    appearance: 'dark',
-    font: 'sans',
-    rows: 12,
-  },
+/** `lineNumbers`: a line-number column; the error line's number turns red. */
+export const LineNumbers: Story = {
+  args: { 'aria-label': 'Payload', defaultValue: broken, lineNumbers: true, rows: 9 },
 };
 
 /** A response viewer: read-only, buttons on top, fixed dark panel. */
