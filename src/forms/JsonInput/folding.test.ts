@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   addFold,
   describeLines,
+  foldAll,
   foldTargets,
   fromDisplay,
   removeFolds,
@@ -183,5 +184,58 @@ describe('describeLines', () => {
       numbers: [1, 2, 6, 9],
       folded: new Set([1, 2]),
     });
+  });
+});
+
+describe('foldAll', () => {
+  const outline = (source: string) =>
+    toDisplay(source, foldAll(source)).replace(/[\u2500-\u257f\ue000-\ue0ff]/g, '⋯');
+
+  it('folds every block inside the root, leaving an outline', () => {
+    const source =
+      '{\n  "id": 7,\n  "tags": [\n    "a"\n  ],\n  "meta": {\n    "deep": {\n      "x": 1\n    }\n  }\n}';
+    expect(outline(source)).toBe('{\n  "id": 7,\n  "tags": [⋯],\n  "meta": {⋯}\n}');
+  });
+
+  it('folds each item of a top-level list', () => {
+    expect(outline('[\n  {\n    "a": 1\n  },\n  {\n    "b": 2\n  }\n]')).toBe(
+      '[\n  {⋯},\n  {⋯}\n]'
+    );
+  });
+
+  it('folds the root when nothing inside it spans several lines', () => {
+    expect(outline('{\n  "ok": true,\n  "tags": ["a", "b"]\n}')).toBe('{⋯}');
+  });
+
+  it('returns no folds for text without a multi-line block', () => {
+    expect(foldAll('{"ok":true}')).toEqual([]);
+    expect(foldAll('')).toEqual([]);
+  });
+
+  it('ignores brackets inside strings and tolerates text that is not JSON', () => {
+    expect(outline('{\n  "a": "}{",\n  "b": [\n    {{x}}\n  ]\n}')).toBe(
+      '{\n  "a": "}{",\n  "b": [⋯]\n}'
+    );
+  });
+
+  it('returns sorted folds that round-trip to the same text', () => {
+    const source = '{\n  "a": {\n    "x": 1\n  },\n  "b": [\n    2\n  ]\n}';
+    const folds = foldAll(source);
+    expect(folds.map((fold) => fold.start)).toEqual([...folds.map((fold) => fold.start)].sort());
+    expect(new Set(folds.map((fold) => fold.id)).size).toBe(folds.length);
+    expect(fromDisplay(toDisplay(source, folds), source, folds).text).toBe(source);
+  });
+
+  it('never uses a placeholder character the text already contains', () => {
+    const source = '{\n  "box": "\u2500\u2501",\n  "a": [\n    1\n  ]\n}';
+    const [fold] = foldAll(source);
+    expect(fold && source.includes(fold.id)).toBe(false);
+  });
+
+  it('stops at the placeholder limit and leaves later blocks open', () => {
+    const items = Array.from({ length: 500 }, () => '  {\n    "a": 1\n  }').join(',\n');
+    const folds = foldAll(`[\n${items}\n]`);
+    expect(folds.length).toBeGreaterThan(300);
+    expect(folds.length).toBeLessThan(500);
   });
 });

@@ -93,9 +93,63 @@ export const Folded: Story = {
   },
 };
 
-/** Read-only: no Format / Minify, but blocks still fold. */
+/** Collapse all folds every block inside the root, leaving an outline. */
+export const CollapsedAll: Story = {
+  args: { 'aria-label': 'Payload', defaultValue: payload, rows: 9 },
+  play: async ({ canvas, userEvent }) => {
+    await userEvent.click(canvas.getByRole('button', { name: 'Collapse all' }));
+  },
+};
+
+const responseBody =
+  '{"ok":true,"delivery":{"id":"dlv_8231","attempt":2,"status":200},"tags":["billing","webhook"]}';
+
+/**
+ * Read-only is a viewer: the text is pretty-printed for reading (`value`
+ * itself is not changed) and blocks still fold. No Format / Minify.
+ */
 export const ReadOnly: Story = {
-  args: { 'aria-label': 'Delivery payload', defaultValue: payload, readOnly: true, rows: 9 },
+  args: { 'aria-label': 'Response body', value: responseBody, readOnly: true, rows: 9 },
+};
+
+/** The Raw toggle shows a read-only field's text exactly as given. */
+export const ReadOnlyRaw: Story = {
+  args: {
+    'aria-label': 'Response body',
+    value: responseBody,
+    readOnly: true,
+    defaultView: 'raw',
+    rows: 9,
+  },
+};
+
+/** `actionsPlacement="top"`: the icon buttons in a bar above the code, never covering the text. */
+export const ActionsOnTop: Story = {
+  args: { 'aria-label': 'Payload', defaultValue: payload, actionsPlacement: 'top', rows: 9 },
+};
+
+/** `actionsPlacement="bottom"`: the same bar below the code. */
+export const ActionsAtBottom: Story = {
+  args: { 'aria-label': 'Payload', defaultValue: payload, actionsPlacement: 'bottom', rows: 9 },
+};
+
+/** `appearance="dark"`: a fixed dark panel in light and dark mode alike. */
+export const Dark: Story = {
+  args: { 'aria-label': 'Payload', defaultValue: payload, appearance: 'dark', rows: 9 },
+};
+
+/** A response viewer: read-only, buttons on top, fixed dark panel. */
+export const DarkViewer: Story = {
+  args: {
+    'aria-label': 'Response body',
+    value: responseBody,
+    readOnly: true,
+    actionsPlacement: 'top',
+    appearance: 'dark',
+    rows: 12,
+    fullWidth: true,
+  },
+  decorators: [(Story) => <div style={{ maxWidth: 640 }}>{Story()}</div>],
 };
 
 /** `validate={false}`: for text that is not strict JSON, such as a template. */

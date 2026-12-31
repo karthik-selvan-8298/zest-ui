@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { axe } from 'vitest-axe';
 import { FormField, HelperText, Label } from '../FormField/FormField';
 import { JsonInput } from './JsonInput';
+import { formatJson } from './json';
 
 const field = () => screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Payload' });
 const format = () => screen.getByRole('button', { name: 'Format' });
@@ -538,6 +539,350 @@ describe('JsonInput', () => {
     it('has no axe violations with a folded block', async () => {
       const { container } = render(<JsonInput aria-label="Payload" defaultValue={text} />);
       await userEvent.click(collapse(3));
+      expect(await axe(container)).toHaveNoViolations();
+    });
+  });
+
+  describe('Copy', () => {
+    const mockClipboard = () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.assign(navigator, { clipboard: { writeText } });
+      return writeText;
+    };
+    const copy = () => screen.getByRole('button', { name: 'Copy' });
+
+    it('copies the whole text and flips to Copied', async () => {
+      const writeText = mockClipboard();
+      render(<JsonInput aria-label="Payload" defaultValue={'{\n  "a": 1\n}'} />);
+      await userEvent.click(copy());
+      expect(writeText).toHaveBeenCalledWith('{\n  "a": 1\n}');
+      expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+    });
+
+    it('goes back to Copy after a moment', async () => {
+      mockClipboard();
+      vi.useFakeTimers();
+      render(<JsonInput aria-label="Payload" defaultValue="[1]" />);
+      fireEvent.click(copy());
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(screen.getByRole('button', { name: 'Copied' })).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(copy()).toBeInTheDocument();
+    });
+
+    it('copies what folded blocks hide', async () => {
+      const writeText = mockClipboard();
+      const text = '{\n  "tags": [\n    "a"\n  ]\n}';
+      render(<JsonInput aria-label="Payload" defaultValue={text} />);
+      await userEvent.click(screen.getByRole('button', { name: 'Collapse line 2' }));
+      expect(field().value).not.toBe(text);
+      await userEvent.click(copy());
+      expect(writeText).toHaveBeenCalledWith(text);
+    });
+
+    it('is offered on read-only and unvalidated fields', () => {
+      const { rerender } = render(<JsonInput aria-label="Payload" defaultValue="[1]" readOnly />);
+      expect(copy()).toBeEnabled();
+      rerender(<JsonInput aria-label="Payload" defaultValue="{{x}}" validate={false} />);
+      expect(copy()).toBeEnabled();
+    });
+
+    it('is disabled while the field is empty and absent when the field is disabled', () => {
+      const { rerender } = render(<JsonInput aria-label="Payload" />);
+      expect(copy()).toBeDisabled();
+      rerender(<JsonInput aria-label="Payload" defaultValue="[1]" disabled />);
+      expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument();
+      rerender(<JsonInput aria-label="Payload" defaultValue="[1]" hideActions />);
+      expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument();
+    });
+
+    it('stays on Copy when the clipboard is unavailable', async () => {
+      Object.assign(navigator, {
+        clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) },
+      });
+      render(<JsonInput aria-label="Payload" defaultValue="[1]" />);
+      await userEvent.click(copy());
+      expect(copy()).toBeInTheDocument();
+    });
+  });
+
+  describe('Collapse all / Expand all', () => {
+    const text =
+      '{\n  "id": 7,\n  "tags": [\n    "a"\n  ],\n  "meta": {\n    "deep": {\n      "x": 1\n    }\n  }\n}';
+    const shown = () => field().value.replace(/[\u2500-\u257f\ue000-\ue0ff]/g, '⋯');
+    const collapseAll = () => screen.getByRole('button', { name: 'Collapse all' });
+
+    it('folds every block inside the root, then expands everything again', async () => {
+      const onValueChange = vi.fn();
+      render(<JsonInput aria-label="Payload" defaultValue={text} onValueChange={onValueChange} />);
+      await userEvent.click(collapseAll());
+      expect(shown()).toBe('{\n  "id": 7,\n  "tags": [⋯],\n  "meta": {⋯}\n}');
+      expect(lineNumbers()).toEqual(['1', '2', '3', '6', '11']);
+
+      await userEvent.click(screen.getByRole('button', { name: 'Expand all' }));
+      expect(field().value).toBe(text);
+      expect(collapseAll()).toBeInTheDocument();
+      // Folding is a view: the text was never reported as changed.
+      expect(onValueChange).not.toHaveBeenCalled();
+    });
+
+    it('becomes Expand all as soon as any block is folded', async () => {
+      render(<JsonInput aria-label="Payload" defaultValue={text} />);
+      await userEvent.click(screen.getByRole('button', { name: 'Collapse line 3' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Expand all' }));
+      expect(field().value).toBe(text);
+    });
+
+    it('folds the root of a flat document', async () => {
+      render(<JsonInput aria-label="Payload" defaultValue={'{\n  "ok": true\n}'} />);
+      await userEvent.click(collapseAll());
+      expect(shown()).toBe('{⋯}');
+    });
+
+    it('is disabled when there is nothing to fold', () => {
+      render(<JsonInput aria-label="Payload" defaultValue='{"ok":true}' />);
+      expect(collapseAll()).toBeDisabled();
+    });
+
+    it('works on unvalidated text', async () => {
+      render(
+        <JsonInput
+          aria-label="Payload"
+          defaultValue={'{\n  "tags": [\n    {{tags}}\n  ]\n}'}
+          validate={false}
+        />
+      );
+      await userEvent.click(collapseAll());
+      expect(shown()).toBe('{\n  "tags": [⋯]\n}');
+    });
+  });
+
+  describe('read-only viewer', () => {
+    const body = '{"ok":true,"data":{"id":7,"tags":["a","b"]}}';
+    const raw = () => screen.getByRole('button', { name: 'Raw' });
+    const tokens = () => document.querySelectorAll('.zest-json-input__highlight [data-token]');
+
+    it('pretty-prints valid JSON for reading', () => {
+      render(<JsonInput aria-label="Payload" value={body} readOnly />);
+      expect(field().value).toBe(formatJson(body));
+      expect(field().value.split('\n').length).toBeGreaterThan(1);
+      expect(tokens().length).toBeGreaterThan(0);
+      expect(raw()).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('uses the configured indent', () => {
+      render(<JsonInput aria-label="Payload" value='{"a":1}' readOnly indent={4} />);
+      expect(field().value).toBe('{\n    "a": 1\n}');
+    });
+
+    it('Raw shows the text exactly as given, without colours or fold toggles', async () => {
+      const onViewChange = vi.fn();
+      render(<JsonInput aria-label="Payload" value={body} readOnly onViewChange={onViewChange} />);
+      expect(screen.getAllByRole('button', { name: /^Collapse line/ }).length).toBeGreaterThan(0);
+
+      await userEvent.click(raw());
+      expect(onViewChange).toHaveBeenLastCalledWith('raw');
+      expect(raw()).toHaveAttribute('aria-pressed', 'true');
+      expect(field().value).toBe(body);
+      expect(tokens()).toHaveLength(0);
+      expect(screen.queryByRole('button', { name: /^Collapse line/ })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Collapse all' })).toBeDisabled();
+      expect(lineNumbers()).toEqual(['1']);
+
+      await userEvent.click(raw());
+      expect(onViewChange).toHaveBeenLastCalledWith('formatted');
+      expect(field().value).toBe(formatJson(body));
+    });
+
+    it('starts in Raw with defaultView and can be controlled with view', async () => {
+      const { unmount } = render(
+        <JsonInput aria-label="Payload" value={body} readOnly defaultView="raw" />
+      );
+      expect(field().value).toBe(body);
+      unmount();
+
+      const onViewChange = vi.fn();
+      render(
+        <JsonInput
+          aria-label="Payload"
+          value={body}
+          readOnly
+          view="formatted"
+          onViewChange={onViewChange}
+        />
+      );
+      await userEvent.click(raw());
+      expect(onViewChange).toHaveBeenCalledWith('raw');
+      // Controlled: nothing changes until the parent passes the new view.
+      expect(field().value).toBe(formatJson(body));
+    });
+
+    it('shows Raw unfolded and brings the folds back with the formatted view', async () => {
+      render(<JsonInput aria-label="Payload" value={body} readOnly />);
+      await userEvent.click(screen.getByRole('button', { name: 'Collapse all' }));
+      const folded = field().value;
+      expect(folded).not.toBe(formatJson(body));
+      await userEvent.click(raw());
+      expect(field().value).toBe(body);
+      await userEvent.click(raw());
+      expect(field().value).toBe(folded);
+      expect(screen.getByRole('button', { name: 'Expand all' })).toBeEnabled();
+    });
+
+    it('copies the view that is showing', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.assign(navigator, { clipboard: { writeText } });
+      render(<JsonInput aria-label="Payload" value={body} readOnly />);
+      await userEvent.click(screen.getByRole('button', { name: 'Collapse all' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Copy' }));
+      expect(writeText).toHaveBeenLastCalledWith(formatJson(body));
+
+      await userEvent.click(raw());
+      await userEvent.click(screen.getByRole('button', { name: /^Cop/ }));
+      expect(writeText).toHaveBeenLastCalledWith(body);
+    });
+
+    it('submits the text as given, not the pretty-printed view', () => {
+      render(
+        <form data-testid="form">
+          <JsonInput aria-label="Payload" name="payload" value={body} readOnly />
+        </form>
+      );
+      const form = screen.getByTestId<HTMLFormElement>('form');
+      // jsdom does not fire `formdata`; dispatch it the way a browser would.
+      const formData = new FormData(form);
+      form.dispatchEvent(Object.assign(new Event('formdata'), { formData }));
+      expect(field().value).not.toBe(body);
+      expect(formData.get('payload')).toBe(body);
+    });
+
+    it('shows text that is not valid JSON as it is, with its error', () => {
+      render(<JsonInput aria-label="Payload" value="<html>Bad gateway</html>" readOnly />);
+      expect(field().value).toBe('<html>Bad gateway</html>');
+      expect(screen.getByText(/^Line 1, column 1:/)).toBeInTheDocument();
+      expect(raw()).toBeInTheDocument();
+    });
+
+    it('does not reformat unvalidated text', () => {
+      render(<JsonInput aria-label="Payload" value='{"a":{{x}}}' readOnly validate={false} />);
+      expect(field().value).toBe('{"a":{{x}}}');
+    });
+
+    it('leaves already formatted text unchanged', () => {
+      const pretty = formatJson(body);
+      render(<JsonInput aria-label="Payload" value={pretty} readOnly />);
+      expect(field().value).toBe(pretty);
+    });
+
+    it('has no Raw toggle, and ignores view, on an editable field', () => {
+      render(<JsonInput aria-label="Payload" defaultValue={body} view="raw" />);
+      expect(screen.queryByRole('button', { name: 'Raw' })).not.toBeInTheDocument();
+      expect(field().value).toBe(body);
+      expect(tokens().length).toBeGreaterThan(0);
+    });
+
+    it('has no axe violations in either view', async () => {
+      const { container } = render(
+        <>
+          <JsonInput aria-label="Formatted" value={body} readOnly />
+          <JsonInput aria-label="Raw" value={body} readOnly defaultView="raw" />
+        </>
+      );
+      expect(await axe(container)).toHaveNoViolations();
+    });
+  });
+
+  describe('actionsPlacement', () => {
+    const bar = () => document.querySelector('.zest-json-input__toolbar');
+    const floating = () => document.querySelector('.zest-json-input__actions');
+    const text = '{\n  "a": 1\n}';
+
+    it('floats the buttons over the corner by default', () => {
+      render(<JsonInput aria-label="Payload" defaultValue={text} />);
+      expect(bar()).toBeNull();
+      expect(floating()).toContainElement(format());
+    });
+
+    it('top: puts the same icon buttons in a bar above the code', () => {
+      render(<JsonInput aria-label="Payload" defaultValue={text} actionsPlacement="top" />);
+      expect(floating()).toBeNull();
+      for (const name of ['Format', 'Minify', 'Collapse all', 'Copy']) {
+        const button = screen.getByRole('button', { name });
+        expect(bar()).toContainElement(button);
+        // Icons only: the name is the accessible label and the tooltip.
+        expect(button).toHaveTextContent('');
+      }
+      expect(bar()?.compareDocumentPosition(field())).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+
+    it('bottom: puts the bar below the code', () => {
+      render(<JsonInput aria-label="Payload" defaultValue={text} actionsPlacement="bottom" />);
+      expect(floating()).toBeNull();
+      expect(bar()).toContainElement(format());
+      expect(bar()?.compareDocumentPosition(field())).toBe(Node.DOCUMENT_POSITION_PRECEDING);
+    });
+
+    it('runs the same actions from the bar', async () => {
+      render(
+        <JsonInput aria-label="Payload" defaultValue='{"a":{"b":1}}' actionsPlacement="bottom" />
+      );
+      await userEvent.click(format());
+      expect(field().value).toBe('{\n  "a": {\n    "b": 1\n  }\n}');
+      await userEvent.click(screen.getByRole('button', { name: 'Collapse all' }));
+      expect(screen.getByRole('button', { name: 'Expand all' })).toBeInTheDocument();
+      await userEvent.click(minify());
+      expect(field().value).toBe('{"a":{"b":1}}');
+    });
+
+    it('holds the Raw toggle on a read-only field, without Format and Minify', async () => {
+      render(<JsonInput aria-label="Payload" value='{"a":1}' readOnly actionsPlacement="top" />);
+      const raw = screen.getByRole('button', { name: 'Raw' });
+      expect(bar()).toContainElement(raw);
+      expect(screen.queryByRole('button', { name: 'Format' })).not.toBeInTheDocument();
+      await userEvent.click(raw);
+      expect(raw).toHaveAttribute('aria-pressed', 'true');
+      expect(field().value).toBe('{"a":1}');
+    });
+
+    it('has no bar when the actions are hidden or the field is disabled', () => {
+      const { rerender } = render(
+        <JsonInput aria-label="Payload" defaultValue="[1]" actionsPlacement="top" hideActions />
+      );
+      expect(bar()).toBeNull();
+      rerender(
+        <JsonInput aria-label="Payload" defaultValue="[1]" actionsPlacement="bottom" disabled />
+      );
+      expect(bar()).toBeNull();
+    });
+  });
+
+  describe('appearance', () => {
+    const root = () => field().closest('.zest-json-input');
+
+    it('follows the theme by default', () => {
+      render(<JsonInput aria-label="Payload" defaultValue="[1]" />);
+      expect(root()).not.toHaveAttribute('data-appearance');
+    });
+
+    it('marks the field for the fixed dark panel', () => {
+      render(<JsonInput aria-label="Payload" defaultValue="[1]" appearance="dark" />);
+      expect(root()).toHaveAttribute('data-appearance', 'dark');
+    });
+
+    it('has no axe violations as a dark viewer with a button bar', async () => {
+      const { container } = render(
+        <JsonInput
+          aria-label="Payload"
+          value='{"ok":true}'
+          readOnly
+          actionsPlacement="top"
+          appearance="dark"
+        />
+      );
       expect(await axe(container)).toHaveNoViolations();
     });
   });
