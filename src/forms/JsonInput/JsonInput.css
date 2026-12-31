@@ -26,8 +26,12 @@
 
 /* ── Field box (the Input field look, around gutter + code) ───────────── */
 .zest-json-input__editor {
-  position: relative; /* for the floating Format / Minify buttons */
+  /* Translucent, so the box's 1px ring shows through the button bar. */
+  --_toolbar: var(--zest-color-surface-hover);
+
+  position: relative; /* for the floating buttons */
   display: flex;
+  flex-direction: column;
   overflow: hidden; /* clips the gutter to the rounded corners */
   border-radius: var(--zest-radius-control);
   background: var(--zest-color-field);
@@ -64,6 +68,77 @@
 
 .zest-json-input[data-disabled] .zest-json-input__editor {
   background: var(--zest-color-background-neutral);
+}
+
+/* ── Fixed dark panel (appearance="dark") ─────────────────────────────── */
+/* The dark values of the semantic tokens used inside the box, set on the box
+   itself so everything in it (text, syntax colours, buttons, focus ring)
+   turns dark together whatever the theme. Keep in step with the dark block
+   in tokens.css. The surface is the one CodeBlock uses. */
+.zest-json-input[data-appearance='dark'] .zest-json-input__editor {
+  --_toolbar: var(--zest-color-code-header);
+
+  color-scheme: dark;
+
+  --zest-color-primary: color-mix(in srgb, var(--zest-primary-300) 70%, var(--zest-white));
+  --zest-color-primary-hover: color-mix(in srgb, var(--zest-primary-300) 55%, var(--zest-white));
+  --zest-color-primary-active: var(--zest-primary-300);
+  --zest-color-primary-contrast: var(--zest-gray-900);
+  --zest-color-primary-subtle-text: color-mix(
+    in srgb,
+    var(--zest-primary-300) 70%,
+    var(--zest-white)
+  );
+  --zest-color-success-subtle-text: var(--zest-success-300);
+  --zest-color-warning-subtle-text: var(--zest-warning-300);
+  --zest-color-error-subtle-text: var(--zest-error-300);
+  --zest-color-info-subtle-text: var(--zest-info-300);
+  --zest-color-neutral-subtle-text: var(--zest-gray-300);
+
+  --zest-color-surface: var(--zest-color-code-surface);
+  --zest-color-field: var(--zest-color-code-surface);
+  --zest-color-text-primary: var(--zest-white);
+  --zest-color-text-secondary: var(--zest-gray-500);
+  --zest-color-text-disabled: var(--zest-gray-600);
+  --zest-color-text-placeholder: var(--zest-gray-500);
+
+  --zest-color-focus-ring: var(--zest-primary-300);
+  --zest-focus-glow:
+    0 0 0 4px color-mix(in srgb, var(--zest-color-focus-ring) 13%, transparent),
+    0 0 10px 2px color-mix(in srgb, var(--zest-color-focus-ring) 12%, transparent);
+}
+
+/* The disabled tint is translucent: keep the dark surface under it. */
+.zest-json-input[data-appearance='dark'][data-disabled] .zest-json-input__editor {
+  background: var(--zest-color-code-surface);
+}
+
+/* ── Button bar (actionsPlacement="top" | "bottom") ───────────────────── */
+.zest-json-input__toolbar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: var(--zest-space-1);
+  background: var(--_toolbar);
+}
+
+/* A hairline between the bar and the code, whichever side it is on. */
+.zest-json-input__toolbar:first-child {
+  border-block-end: 1px solid var(--zest-color-border);
+}
+
+.zest-json-input__toolbar:last-child {
+  border-block-start: 1px solid var(--zest-color-border);
+}
+
+/* ── Body: gutter + code ──────────────────────────────────────────────── */
+.zest-json-input__body {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
 }
 
 /* ── Gutter: line numbers and fold toggles ────────────────────────────── */
@@ -213,7 +288,7 @@ button.zest-json-input__fold-toggle:hover {
   line-height: 1;
 }
 
-/* ── Format / Minify: floating in the top corner ──────────────────────── */
+/* ── Buttons: floating in the top corner ──────────────────────────────── */
 .zest-json-input__actions {
   position: absolute;
   inset-block-start: var(--zest-space-1);
@@ -225,6 +300,21 @@ button.zest-json-input__fold-toggle:hover {
   /* Opaque, so text scrolling underneath doesn't show through. */
   background: var(--zest-color-surface);
   box-shadow: 0 0 0 1px var(--zest-color-border);
+  transition: opacity var(--zest-duration-fast) var(--zest-ease-standard);
+}
+
+/* Scrolled sideways, the buttons would cover the ends of the first lines with
+   no way to scroll them clear, so they step aside until the text is back at
+   its start. Keyboard focus brings them back. */
+.zest-json-input__editor[data-scrolled-x] .zest-json-input__actions:not(:focus-within) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The Raw toggle: square, like the icon buttons beside it. */
+.zest-json-input__raw.zest-json-input__raw {
+  width: var(--_size);
+  padding-inline: 0;
 }
 
 /* ── Syntax colours ───────────────────────────────────────────────────── */

@@ -1,13 +1,21 @@
 import * as React from 'react';
-import { Braces, ChevronsRightLeft } from 'lucide-react';
-import { CheckCircleIcon, ChevronRightIcon, ErrorCircleIcon } from '../../icons';
+import { Braces, ChevronsDownUp, ChevronsRightLeft, ChevronsUpDown, Text } from 'lucide-react';
+import {
+  CheckCircleIcon,
+  CheckIcon,
+  ChevronRightIcon,
+  CopyIcon,
+  ErrorCircleIcon,
+} from '../../icons';
 import { IconButton } from '../../actions/IconButton/IconButton';
+import { Toggle } from '../../actions/Toggle/Toggle';
 import { Tooltip } from '../../overlays/Tooltip/Tooltip';
 import { cx, useControllableState } from '../../utils';
 import { Textarea, type TextareaProps } from '../Textarea/Textarea';
 import {
   addFold,
   describeLines,
+  foldAll,
   foldTargets,
   fromDisplay,
   removeFolds,
@@ -29,11 +37,20 @@ import './JsonInput.css';
 /** How long typing must pause before the validation result is announced. */
 const ANNOUNCE_DELAY_MS = 1000;
 
+/** How long the Copy button shows "Copied" after a successful copy. */
+const COPIED_RESET_MS = 2000;
+
 /** Above this many characters the text is shown uncoloured and unfoldable to keep typing fast. */
 const HIGHLIGHT_LIMIT = 200_000;
 
 const NO_FOLDS: readonly Fold[] = [];
 const NO_TARGETS: ReadonlyMap<number, readonly [number, number]> = new Map();
+
+/**
+ * How a read-only field shows its text. `formatted`: pretty-printed,
+ * coloured and foldable. `raw`: exactly the characters of `value`, plain.
+ */
+export type JsonInputView = 'formatted' | 'raw';
 
 /**
  * `value`/`onChange` are replaced by the string-based `value`/`onValueChange`.
@@ -56,14 +73,37 @@ export interface JsonInputProps extends Omit<
   onValueChange?: (value: string, error: JsonSyntaxError | null) => void;
   /** Indentation used by Format: spaces per level, or a string such as `'\t'`. @default 2 */
   indent?: number | string;
-  /** Hides the Format and Minify buttons (validation stays). */
+  /** Hides the buttons (validation stays). */
   hideActions?: boolean;
+  /**
+   * Where the icon buttons sit. `floating`: over the editor's top corner.
+   * `top` / `bottom`: in a bar above or below the code, which never covers
+   * the text.
+   * @default 'floating'
+   */
+  actionsPlacement?: 'floating' | 'top' | 'bottom';
+  /**
+   * `dark` gives the editor a fixed dark panel in light and dark mode alike,
+   * like `CodeBlock`. `auto` follows the theme.
+   * @default 'auto'
+   */
+  appearance?: 'auto' | 'dark';
+  /**
+   * Read-only fields only: which view is shown. `formatted` pretty-prints
+   * valid JSON for reading without changing `value`; `raw` shows `value`
+   * exactly as given, uncoloured. Use when controlled.
+   */
+  view?: JsonInputView;
+  /** Initial view of a read-only field for uncontrolled use. @default 'formatted' */
+  defaultView?: JsonInputView;
+  /** Called when the user switches a read-only field between Formatted and Raw. */
+  onViewChange?: (view: JsonInputView) => void;
   /**
    * Set to `false` for text that is not strict JSON, such as a payload
    * template with `{{placeholders}}`. The field then shows no status line,
    * error styling or error marker, reports `null` as the error, and has no
-   * Format / Minify (they need valid JSON). Line numbers, colours and
-   * folding stay. An explicit `error` still shows the error state.
+   * Format / Minify (they need valid JSON). Line numbers, colours, folding
+   * and Copy stay. An explicit `error` still shows the error state.
    * @default true
    */
   validate?: boolean;
@@ -85,6 +125,31 @@ function describeError(error: JsonSyntaxError): string {
 function toDomOffset(text: string, offset: number): number {
   if (!text.includes('\r\n')) return offset;
   return offset - (text.slice(0, offset).split('\r\n').length - 1);
+}
+
+interface ActionButtonProps {
+  /** The button's name, shown as its tooltip. */
+  label: string;
+  icon: React.ReactNode;
+  disabled?: boolean;
+  onClick: () => void;
+}
+
+/** One of the editor's icon buttons. */
+function ActionButton({ label, icon, disabled, onClick }: ActionButtonProps) {
+  return (
+    <Tooltip title={label}>
+      <IconButton
+        aria-label={label}
+        size="sm"
+        color="neutral"
+        disabled={disabled}
+        onClick={onClick}
+      >
+        {icon}
+      </IconButton>
+    </Tooltip>
+  );
 }
 
 interface CodeLineProps {
@@ -161,24 +226,37 @@ const GutterLine = React.memo(function GutterLine({ index, number, fold, error }
 /**
  * JSON editor field with line numbers, coloured keys and values, folding,
  * live validation that names the line and column of the first error, and
- * Format / Minify buttons. No editor library: it is a `<textarea>` over a
- * coloured copy of its text.
+ * Format / Minify / Copy buttons. No editor library: it is a `<textarea>`
+ * over a coloured copy of its text.
  *
  * - **Folding:** the arrow beside a line number collapses that object or
  *   array to `{⋯}`; `Ctrl+Shift+[` folds the block at the caret and
  *   `Ctrl+Shift+]` unfolds. Folding is a view: `value`, validation and form
  *   submission always use the full text, and copying a folded block copies
  *   what it hides. Deleting a folded block deletes its content.
+ *   The Collapse all button folds every block inside the root, leaving an
+ *   outline; pressed again it expands everything.
  * - **Format and Minify** only change whitespace, so large numbers, number
  *   spellings and duplicate keys are never rewritten.
+ * - **Copy** copies the whole text of the current view, including what is
+ *   folded.
+ * - The icon buttons float over the top corner, or sit in a bar above or
+ *   below the code with `actionsPlacement="top"` / `"bottom"`.
+ *   `appearance="dark"` keeps the editor dark in both themes.
+ * - **Read-only fields** are viewers: valid JSON is pretty-printed for
+ *   reading, and the Raw toggle shows `value` exactly as given, uncoloured.
+ *   `value` and the submitted form value are never reformatted.
  *
  * `className` styles the wrapper; other props and the ref go to the
  * `<textarea>`. Read the text from `value` / `onValueChange` (or the
  * submitted form), not from the textarea element: while a block is folded
- * the element holds a placeholder in its place.
+ * the element holds a placeholder in its place, and a read-only field holds
+ * the pretty-printed text.
  *
  * ```tsx
  * <JsonInput aria-label="Payload" defaultValue='{"event":"ping"}' fullWidth />
+ *
+ * <JsonInput aria-label="Response body" value={body} readOnly fullWidth />
  *
  * <FormField>
  *   <Label>Custom headers</Label>
@@ -193,7 +271,12 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
     onValueChange,
     indent = 2,
     hideActions = false,
+    actionsPlacement = 'floating',
+    appearance = 'auto',
     validate = true,
+    view: viewProp,
+    defaultView = 'formatted',
+    onViewChange,
     size = 'md',
     error,
     fullWidth,
@@ -229,29 +312,47 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
   );
   const isEmpty = value.trim() === '';
   const statusId = React.useId();
+  /** Format, Minify and the formatted view only work on text known to be valid JSON. */
+  const canTransform = validate && !isEmpty && !syntaxError;
+
+  // ── Formatted / Raw (read-only fields) ────────────────────────────────
+  const [view, setView] = useControllableState<JsonInputView>({
+    value: viewProp,
+    defaultValue: defaultView,
+    onChange: onViewChange,
+  });
+  const isRaw = Boolean(readOnly) && view === 'raw';
+  /**
+   * The text the editor shows, before folding. An editable field shows
+   * `value`; a read-only one shows it pretty-printed unless Raw is on or the
+   * text can't be formatted.
+   */
+  const source = React.useMemo(
+    () => (readOnly && !isRaw && canTransform ? formatJson(value, indent) : value),
+    [readOnly, isRaw, canTransform, value, indent]
+  );
 
   // ── Folding ───────────────────────────────────────────────────────────
   // Folds are remembered together with the text they were made for. When the
   // text changes some other way (Format, a new controlled value, a parent
-  // that rejected an edit) they no longer apply and are dropped.
+  // that rejected an edit, switching to Raw) they no longer apply and are
+  // dropped.
   const [foldState, setFoldState] = React.useState<{ text: string; folds: readonly Fold[] }>({
-    text: value,
+    text: source,
     folds: NO_FOLDS,
   });
-  const folds = foldState.text === value ? foldState.folds : NO_FOLDS;
+  const folds = foldState.text === source ? foldState.folds : NO_FOLDS;
   const foldIds = React.useMemo(() => folds.map((fold) => fold.id).join(''), [folds]);
 
   /** What the textarea holds: the text with every folded block replaced by its placeholder. */
-  const display = React.useMemo(() => toDisplay(value, folds), [value, folds]);
+  const display = React.useMemo(() => toDisplay(source, folds), [source, folds]);
   const lines = React.useMemo(() => display.split('\n'), [display]);
-  const tooLarge = display.length > HIGHLIGHT_LIMIT;
-  const targets = React.useMemo(
-    () => (tooLarge ? NO_TARGETS : foldTargets(lines)),
-    [tooLarge, lines]
-  );
+  /** Shown without colours or fold toggles: the Raw view, or too much text to colour. */
+  const plain = isRaw || display.length > HIGHLIGHT_LIMIT;
+  const targets = React.useMemo(() => (plain ? NO_TARGETS : foldTargets(lines)), [plain, lines]);
   const { numbers, folded } = React.useMemo(
-    () => describeLines(lines, value, folds),
-    [lines, value, folds]
+    () => describeLines(lines, source, folds),
+    [lines, source, folds]
   );
 
   /** Where the error sits in the display text, and on which display line. */
@@ -268,7 +369,7 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
     if (next === folds) return;
     const textarea = textareaRef.current;
     if (textarea) caretAfterFold.current = toTextOffset(textarea.selectionStart, folds);
-    setFoldState({ text: value, folds: next });
+    setFoldState({ text: source, folds: next });
   };
   React.useEffect(() => {
     const textarea = textareaRef.current;
@@ -282,19 +383,21 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
     const target = targets.get(line);
     if (!target) return;
     applyFolds(
-      addFold(value, folds, toTextOffset(target[0] + 1, folds), toTextOffset(target[1], folds))
+      addFold(source, folds, toTextOffset(target[0] + 1, folds), toTextOffset(target[1], folds))
     );
   };
   const unfoldLine = (line: number) => applyFolds(removeFolds(folds, lines[line] ?? ''));
   const toggleLine = (line: number) => (folded.has(line) ? unfoldLine(line) : foldLine(line));
+  const toggleAll = () => applyFolds(folds.length > 0 ? NO_FOLDS : foldAll(source));
 
-  // While a block is folded the textarea holds a placeholder in its place.
-  // A form must still receive the real text, so it is swapped in as the form
-  // collects its data (this also covers `new FormData(form)`).
+  // While a block is folded the textarea holds a placeholder in its place,
+  // and a read-only field holds the pretty-printed text. A form must still
+  // receive the real text, so it is swapped in as the form collects its data
+  // (this also covers `new FormData(form)`).
   React.useEffect(() => {
     const textarea = textareaRef.current;
     const form = textarea?.form;
-    if (!textarea || !form || folds.length === 0) return;
+    if (!textarea || !form || display === value) return;
     const submitRealText = (event: FormDataEvent) => {
       if (textarea.name && event.formData.has(textarea.name)) {
         event.formData.set(textarea.name, value);
@@ -302,7 +405,7 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
     };
     form.addEventListener('formdata', submitRealText);
     return () => form.removeEventListener('formdata', submitRealText);
-  }, [folds, value]);
+  }, [display, value]);
 
   // ── Status announcement ───────────────────────────────────────────────
   // The visible status changes on every keystroke; announcing each change
@@ -329,14 +432,17 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
       highlightRef.current.scrollLeft = textarea.scrollLeft;
     }
     if (gutterRef.current) gutterRef.current.scrollTop = textarea.scrollTop;
+    const editor = editorRef.current;
+    if (!editor) return;
     // Keeps the floating buttons clear of a classic (space-taking) scrollbar.
-    editorRef.current?.style.setProperty(
-      '--_scrollbar',
-      `${textarea.offsetWidth - textarea.clientWidth}px`
-    );
+    editor.style.setProperty('--_scrollbar', `${textarea.offsetWidth - textarea.clientWidth}px`);
+    // The buttons float over the ends of the first lines. A textarea can't be
+    // scrolled past the end of its text, so once it is scrolled sideways they
+    // step aside (see the CSS) instead of covering text for good.
+    editor.toggleAttribute('data-scrolled-x', textarea.scrollLeft > 0);
   }, []);
   // Safety net for changes that move the scroll position without the user
-  // scrolling (Format, folding, a new controlled value).
+  // scrolling (Format, folding, Raw, a new controlled value).
   React.useEffect(syncScroll, [syncScroll, display]);
 
   // ── Go to the error ───────────────────────────────────────────────────
@@ -369,7 +475,7 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
   // ── Editing ───────────────────────────────────────────────────────────
   /** Takes an edited display text and stores the real text it stands for. */
   const commitDisplay = (nextDisplay: string) => {
-    const next = fromDisplay(nextDisplay, value, folds);
+    const next = fromDisplay(nextDisplay, source, folds);
     setFoldState(next);
     setValue(next.text);
   };
@@ -404,7 +510,7 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
     if (![...selected].some((char) => foldIds.includes(char))) return false;
     event.clipboardData.setData(
       'text/plain',
-      value.slice(toTextOffset(selectionStart, folds), toTextOffset(selectionEnd, folds))
+      source.slice(toTextOffset(selectionStart, folds), toTextOffset(selectionEnd, folds))
     );
     event.preventDefault();
     return true;
@@ -425,10 +531,90 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
     commitDisplay(textarea.value);
   };
 
-  const canTransform = !isEmpty && !syntaxError;
-  // Nothing to run them on when the field can't be edited, and they only work
-  // on text known to be valid JSON.
-  const showActions = validate && !hideActions && !disabled && !readOnly;
+  // ── Copy ──────────────────────────────────────────────────────────────
+  const [copied, setCopied] = React.useState(false);
+  const copiedTimer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Drop a pending "Copied" reset on unmount.
+  React.useEffect(() => () => clearTimeout(copiedTimer.current), []);
+  /** Copies the whole text of the current view, folded blocks included. */
+  const copyAll = async () => {
+    try {
+      await navigator.clipboard.writeText(source);
+      setCopied(true);
+      clearTimeout(copiedTimer.current);
+      copiedTimer.current = setTimeout(() => setCopied(false), COPIED_RESET_MS);
+    } catch {
+      /* clipboard unavailable */
+    }
+  };
+
+  // ── Buttons ───────────────────────────────────────────────────────────
+  const showActions = !hideActions && !disabled;
+  const canFold = folds.length > 0 || targets.size > 0;
+  const iconProps = { size: '1.25em', strokeWidth: 2.2, 'aria-hidden': true } as const;
+  // Format and Minify rewrite the text: only for an editable field whose
+  // text is checked to be valid JSON.
+  const transformButtons =
+    validate && !readOnly ? (
+      <>
+        <ActionButton
+          label="Format"
+          icon={<Braces {...iconProps} />}
+          disabled={!canTransform}
+          onClick={() => setValue(formatJson(value, indent))}
+        />
+        <ActionButton
+          label="Minify"
+          icon={<ChevronsRightLeft {...iconProps} />}
+          disabled={!canTransform}
+          onClick={() => setValue(minifyJson(value))}
+        />
+      </>
+    ) : null;
+  const foldAllButton = (
+    <ActionButton
+      label={folds.length > 0 ? 'Expand all' : 'Collapse all'}
+      icon={
+        folds.length > 0 ? <ChevronsUpDown {...iconProps} /> : <ChevronsDownUp {...iconProps} />
+      }
+      disabled={!canFold}
+      onClick={toggleAll}
+    />
+  );
+  const copyButton = (
+    <ActionButton
+      label={copied ? 'Copied' : 'Copy'}
+      icon={copied ? <CheckIcon size="1.25em" /> : <CopyIcon size="1.25em" />}
+      disabled={value === ''}
+      onClick={copyAll}
+    />
+  );
+  const rawToggle = readOnly ? (
+    <Tooltip title="Raw">
+      <Toggle
+        aria-label="Raw"
+        size="sm"
+        className="zest-json-input__raw"
+        pressed={isRaw}
+        onPressedChange={(pressed) => setView(pressed ? 'raw' : 'formatted')}
+      >
+        <Text size={16} strokeWidth={2.2} aria-hidden />
+      </Toggle>
+    </Tooltip>
+  ) : null;
+  // The same buttons either float over the corner or sit in a bar.
+  const actions = showActions ? (
+    <div
+      className={
+        actionsPlacement === 'floating' ? 'zest-json-input__actions' : 'zest-json-input__toolbar'
+      }
+    >
+      {transformButtons}
+      {foldAllButton}
+      {copyButton}
+      {rawToggle}
+    </div>
+  ) : null;
   const describedIds = [describedBy, validate ? statusId : undefined].filter(Boolean).join(' ');
 
   return (
@@ -445,90 +631,69 @@ export const JsonInput = React.forwardRef<HTMLTextAreaElement, JsonInputProps>(f
       data-error={error || syntaxError ? '' : undefined}
       data-full-width={fullWidth ? '' : undefined}
       data-disabled={disabled ? '' : undefined}
+      data-appearance={appearance === 'dark' ? 'dark' : undefined}
     >
       <div ref={editorRef} className="zest-json-input__editor">
-        <div
-          ref={gutterRef}
-          className="zest-json-input__gutter"
-          // Keeps focus (and the caret) in the textarea when a toggle is clicked.
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={(event) => {
-            const toggle = (event.target as Element).closest<HTMLElement>('button[data-line]');
-            if (toggle) toggleLine(Number(toggle.dataset.line));
-          }}
-        >
-          {lines.map((_, index) => (
-            <GutterLine
-              key={index}
-              index={index}
-              number={numbers[index] ?? index + 1}
-              fold={folded.has(index) ? 'folded' : targets.has(index) ? 'open' : undefined}
-              error={errorAt?.line === index}
-            />
-          ))}
-        </div>
-        <div className="zest-json-input__code">
-          <div ref={highlightRef} className="zest-json-input__highlight" aria-hidden>
-            {tooLarge ? (
-              <div className="zest-json-input__line">{display}</div>
-            ) : (
-              lines.map((line, index) => <CodeLine key={index} text={line} foldIds={foldIds} />)
-            )}
-          </div>
-          <Textarea
-            ref={textareaRef}
-            className="zest-json-input__control"
-            size={size}
-            rows={rows}
-            fullWidth
-            // Code, not prose: no spelling or casing help.
-            spellCheck={false}
-            autoCapitalize="off"
-            autoCorrect="off"
-            autoComplete="off"
-            {...props}
-            wrap="off"
-            disabled={disabled}
-            readOnly={readOnly}
-            error={Boolean(error) || syntaxError !== null}
-            aria-describedby={describedIds || undefined}
-            value={display}
-            onChange={(event) => commitDisplay(event.target.value)}
-            onKeyDown={handleKeyDown}
-            onCopy={handleCopy}
-            onCut={handleCut}
-            onScroll={(event) => {
-              syncScroll();
-              onScroll?.(event);
+        {actionsPlacement === 'top' ? actions : null}
+        <div className="zest-json-input__body">
+          <div
+            ref={gutterRef}
+            className="zest-json-input__gutter"
+            // Keeps focus (and the caret) in the textarea when a toggle is clicked.
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={(event) => {
+              const toggle = (event.target as Element).closest<HTMLElement>('button[data-line]');
+              if (toggle) toggleLine(Number(toggle.dataset.line));
             }}
-          />
-        </div>
-        {showActions ? (
-          <div className="zest-json-input__actions">
-            <Tooltip title="Format">
-              <IconButton
-                aria-label="Format"
-                size="sm"
-                color="neutral"
-                disabled={!canTransform}
-                onClick={() => setValue(formatJson(value, indent))}
-              >
-                <Braces size="1.25em" strokeWidth={2.2} aria-hidden />
-              </IconButton>
-            </Tooltip>
-            <Tooltip title="Minify">
-              <IconButton
-                aria-label="Minify"
-                size="sm"
-                color="neutral"
-                disabled={!canTransform}
-                onClick={() => setValue(minifyJson(value))}
-              >
-                <ChevronsRightLeft size="1.25em" strokeWidth={2.2} aria-hidden />
-              </IconButton>
-            </Tooltip>
+          >
+            {lines.map((_, index) => (
+              <GutterLine
+                key={index}
+                index={index}
+                number={numbers[index] ?? index + 1}
+                fold={folded.has(index) ? 'folded' : targets.has(index) ? 'open' : undefined}
+                error={errorAt?.line === index}
+              />
+            ))}
           </div>
-        ) : null}
+          <div className="zest-json-input__code">
+            <div ref={highlightRef} className="zest-json-input__highlight" aria-hidden>
+              {plain ? (
+                <div className="zest-json-input__line">{display}</div>
+              ) : (
+                lines.map((line, index) => <CodeLine key={index} text={line} foldIds={foldIds} />)
+              )}
+            </div>
+            <Textarea
+              ref={textareaRef}
+              className="zest-json-input__control"
+              size={size}
+              rows={rows}
+              fullWidth
+              // Code, not prose: no spelling or casing help.
+              spellCheck={false}
+              autoCapitalize="off"
+              autoCorrect="off"
+              autoComplete="off"
+              {...props}
+              wrap="off"
+              disabled={disabled}
+              readOnly={readOnly}
+              error={Boolean(error) || syntaxError !== null}
+              aria-describedby={describedIds || undefined}
+              value={display}
+              onChange={(event) => commitDisplay(event.target.value)}
+              onKeyDown={handleKeyDown}
+              onCopy={handleCopy}
+              onCut={handleCut}
+              onScroll={(event) => {
+                syncScroll();
+                onScroll?.(event);
+              }}
+            />
+          </div>
+        </div>
+        {actionsPlacement === 'top' ? null : actions}
       </div>
 
       {validate ? (

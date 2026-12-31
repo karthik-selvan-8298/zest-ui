@@ -192,3 +192,58 @@ export function describeLines(
   });
   return { numbers, folded };
 }
+
+/**
+ * The folds for "Collapse all". The root block stays open and each block
+ * directly inside it is folded, which leaves an outline of the document:
+ * `{ "data": {⋯}, "tags": [⋯] }`. A document with no block inside its root
+ * has the root itself folded. Only blocks that span several lines count.
+ *
+ * Placeholders are limited, so in a very long list the blocks past the limit
+ * stay open.
+ */
+export function foldAll(text: string): readonly Fold[] {
+  const blocks: Array<{ start: number; end: number; depth: number }> = [];
+  const open: Array<{ offset: number; line: number }> = [];
+  let offset = 0;
+  text.split('\n').forEach((line, index) => {
+    for (const token of tokenizeJsonLine(line)) {
+      if (token.kind === 'punctuation') {
+        if (token.text === '{' || token.text === '[') open.push({ offset, line: index });
+        else if (token.text === '}' || token.text === ']') {
+          const opener = open.pop();
+          if (opener && opener.line < index) {
+            blocks.push({ start: opener.offset + 1, end: offset, depth: open.length });
+          }
+        }
+      }
+      offset += token.text.length;
+    }
+    offset += 1; // the line break
+  });
+
+  const depth = blocks.some((block) => block.depth === 1) ? 1 : 0;
+  // One pass over the text finds the placeholder characters it already uses;
+  // asking `pickId` per block would rescan the text for every fold.
+  const taken = new Set<number>();
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    if (ID_RANGES.some(([first, last]) => code >= first && code <= last)) taken.add(code);
+  }
+  const free: string[] = [];
+  for (const [first, last] of ID_RANGES) {
+    for (let code = first; code <= last; code++) {
+      if (!taken.has(code)) free.push(String.fromCharCode(code));
+    }
+  }
+
+  const folds: Fold[] = [];
+  for (const block of blocks) {
+    if (block.depth !== depth) continue;
+    const id = free[folds.length];
+    if (id === undefined) break;
+    folds.push({ id, start: block.start, end: block.end });
+  }
+  // Blocks are recorded as they close; siblings close in the order they open.
+  return folds.sort((a, b) => a.start - b.start);
+}
